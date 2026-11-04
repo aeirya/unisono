@@ -3,6 +3,11 @@ import Combine
 import Foundation
 
 final class MicrophoneMonitor: ObservableObject {
+    struct Reading {
+        let pitch: PitchEstimate?
+        let level: InputLevel?
+    }
+
     enum State {
         case requestingPermission
         case listening
@@ -12,24 +17,24 @@ final class MicrophoneMonitor: ObservableObject {
     }
 
     @Published private(set) var state: State = .requestingPermission
-    @Published private(set) var pitch: PitchEstimate?
+    @Published private(set) var reading: Reading?
+
+    var pitch: PitchEstimate? { reading?.pitch }
+    var inputLevel: InputLevel? { reading?.level }
+    var noteName: String? { pitch.flatMap { PitchNote.name(for: $0.frequency) } }
+    var frequencyText: String? { pitch.map { String(format: "%.1f Hz", $0.frequency) } }
 
     var isListening: Bool {
         if case .listening = state { return true }
         return false
     }
 
-    var menuBarTitle: String {
-        guard isListening, let pitch, let note = PitchNote.name(for: pitch.frequency) else {
-            return "Unisono"
-        }
-        return "\(note) · \(String(format: "%.1f Hz", pitch.frequency))"
-    }
-
     var statusText: String {
         switch state {
         case .requestingPermission: return "Requesting microphone permission…"
-        case .listening: return pitch == nil ? "Listening · no reliable pitch" : "Listening"
+        case .listening:
+            if reading == nil { return "Waiting for microphone input…" }
+            return pitch == nil ? "Listening · no reliable pitch" : "Listening"
         case .paused: return "Microphone paused"
         case .denied: return "Microphone denied — allow Unisono in System Settings → Privacy & Security → Microphone"
         case .unavailable(let message): return "Microphone unavailable: \(message)"
@@ -54,13 +59,13 @@ final class MicrophoneMonitor: ObservableObject {
     func pause() {
         activeSession = nil
         stopEngine()
-        pitch = nil
+        reading = nil
         state = .paused
     }
 
     func resume() {
         guard !isListening else { return }
-        pitch = nil
+        reading = nil
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized:
             startEngine()
@@ -93,7 +98,10 @@ final class MicrophoneMonitor: ObservableObject {
             guard let self, let channel = buffer.floatChannelData?[0] else { return }
             let count = Int(buffer.frameLength)
             guard count > 0 else { return }
-            let copy = Array(UnsafeBufferPointer(start: channel, count: count))
+            let stride = buffer.stride
+            let copy = stride == 1
+                ? Array(UnsafeBufferPointer(start: channel, count: count))
+                : (0..<count).map { channel[$0 * stride] }
             self.analysisQueue.async { [weak self] in
                 self?.process(copy, sampleRate: format.sampleRate, session: session)
             }
@@ -133,10 +141,13 @@ final class MicrophoneMonitor: ObservableObject {
         guard recentSamples.count >= 8_192, samplesSinceAnalysis >= 4_096 else { return }
         samplesSinceAnalysis = 0
 
-        let result = detector.estimate(samples: recentSamples, sampleRate: sampleRate)
+        let reading = Reading(
+            pitch: detector.estimate(samples: recentSamples, sampleRate: sampleRate),
+            level: InputLevel(samples: recentSamples)
+        )
         DispatchQueue.main.async { [weak self] in
             guard let self, self.activeSession == session else { return }
-            self.pitch = result  // nil clears silence and unreliable frames.
+            self.reading = reading
         }
     }
 }

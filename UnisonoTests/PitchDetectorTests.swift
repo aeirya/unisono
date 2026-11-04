@@ -55,4 +55,23 @@ final class PitchDetectorTests: XCTestCase {
         XCTAssertEqual(PitchNote.name(for: 110), "A2")
         XCTAssertNil(PitchNote.name(for: 0))
     }
+
+    func testInputLevelMeasuresRMSAndPeak() throws {
+        let level = try XCTUnwrap(InputLevel(samples: tone(441, amplitude: 0.5)))
+        XCTAssertEqual(level.rmsDBFS, -9.03, accuracy: 0.05)
+        XCTAssertEqual(level.peakDBFS, -6.02, accuracy: 0.05)
+        XCTAssertEqual(level.range, .good)
+    }
+
+    func testInputLevelDistinguishesSilenceAndOverload() throws {
+        let silence = try XCTUnwrap(InputLevel(samples: [Float](repeating: 0, count: 8_192)))
+        XCTAssertEqual(silence.rmsDBFS, InputLevel.floorDBFS)
+        XCTAssertEqual(silence.range, .quiet)
+        let loud = try XCTUnwrap(InputLevel(samples: tone(441, amplitude: 0.9)))
+        XCTAssertEqual(loud.range, .high)
+        let clipped = try XCTUnwrap(InputLevel(samples: [0, -1, 0, 0]))
+        XCTAssertEqual(clipped.peakDBFS, 0)
+        XCTAssertEqual(clipped.range, .nearClipping)
+        XCTAssertNil(InputLevel(samples: []))
+    }
 }

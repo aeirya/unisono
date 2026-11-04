@@ -5,6 +5,42 @@ struct PitchEstimate {
     let confidence: Double
 }
 
+struct InputLevel {
+    enum Range: Equatable {
+        case quiet, good, high, nearClipping
+    }
+
+    static let floorDBFS = -90.0
+    let rmsDBFS: Double
+    let peakDBFS: Double
+
+    var range: Range {
+        if peakDBFS >= -0.1 { return .nearClipping }
+        if peakDBFS >= -3 { return .high }
+        if rmsDBFS < -44 { return .quiet }
+        return .good
+    }
+
+    init?(samples: [Float]) {
+        guard !samples.isEmpty else { return nil }
+        var energy = 0.0
+        var peak = 0.0
+        for sample in samples {
+            guard sample.isFinite else { return nil }
+            let magnitude = abs(Double(sample))
+            energy += magnitude * magnitude
+            peak = max(peak, magnitude)
+        }
+        rmsDBFS = Self.decibels(sqrt(energy / Double(samples.count)))
+        peakDBFS = Self.decibels(peak)
+    }
+
+    private static func decibels(_ amplitude: Double) -> Double {
+        guard amplitude > 0 else { return floorDBFS }
+        return min(0, max(floorDBFS, 20 * log10(amplitude)))
+    }
+}
+
 /// A small YIN-style autocorrelation-difference detector for monophonic voices.
 /// Audio capture and UI are deliberately kept outside this type.
 struct PitchDetector {
