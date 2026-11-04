@@ -1,0 +1,354 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		00000000000000000000000A /* app-UnisonoApp.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000001;
+		};
+		00000000000000000000000B /* app-MicrophoneMonitor.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000002;
+		};
+		00000000000000000000000C /* app-PitchDetector.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000003;
+		};
+		00000000000000000000000D /* app-PitchNote.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000004;
+		};
+		00000000000000000000000E /* test-PitchDetector.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000003;
+		};
+		00000000000000000000000F /* test-PitchNote.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000004;
+		};
+		000000000000000000000010 /* test-PitchDetectorTests.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000007;
+		};
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		000000000000000000000001 /* Unisono/UnisonoApp.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = UnisonoApp.swift;
+			sourceTree = "<group>";
+		};
+		000000000000000000000002 /* Unisono/MicrophoneMonitor.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MicrophoneMonitor.swift;
+			sourceTree = "<group>";
+		};
+		000000000000000000000003 /* Unisono/PitchDetector.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = PitchDetector.swift;
+			sourceTree = "<group>";
+		};
+		000000000000000000000004 /* Unisono/PitchNote.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = PitchNote.swift;
+			sourceTree = "<group>";
+		};
+		000000000000000000000005 /* Unisono/Info.plist */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			path = Info.plist;
+			sourceTree = "<group>";
+		};
+		000000000000000000000006 /* Unisono/Unisono.entitlements */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.entitlements;
+			path = Unisono.entitlements;
+			sourceTree = "<group>";
+		};
+		000000000000000000000007 /* UnisonoTests/PitchDetectorTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = PitchDetectorTests.swift;
+			sourceTree = "<group>";
+		};
+		000000000000000000000008 /* Unisono.app */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = Unisono.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		000000000000000000000009 /* UnisonoTests.xctest */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = UnisonoTests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		000000000000000000000017 /* appFrameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000018 /* testFrameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		000000000000000000000011 /* Unisono */ = {
+			isa = PBXGroup;
+			children = (
+				000000000000000000000001,
+				000000000000000000000002,
+				000000000000000000000003,
+				000000000000000000000004,
+				000000000000000000000005,
+				000000000000000000000006,
+			);
+			path = Unisono;
+			sourceTree = "<group>";
+		};
+		000000000000000000000012 /* UnisonoTests */ = {
+			isa = PBXGroup;
+			children = (
+				000000000000000000000007,
+			);
+			path = UnisonoTests;
+			sourceTree = "<group>";
+		};
+		000000000000000000000013 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				000000000000000000000008,
+				000000000000000000000009,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		000000000000000000000014 /* main */ = {
+			isa = PBXGroup;
+			children = (
+				000000000000000000000011,
+				000000000000000000000012,
+				000000000000000000000013,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		000000000000000000000022 /* Unisono */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 000000000000000000000020;
+			buildPhases = (
+				000000000000000000000015,
+				000000000000000000000017,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Unisono;
+			productName = Unisono;
+			productReference = 000000000000000000000008;
+			productType = "com.apple.product-type.application";
+		};
+		000000000000000000000023 /* UnisonoTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 000000000000000000000021;
+			buildPhases = (
+				000000000000000000000016,
+				000000000000000000000018,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = UnisonoTests;
+			productName = UnisonoTests;
+			productReference = 000000000000000000000009;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		000000000000000000000024 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1500;
+			};
+			buildConfigurationList = 00000000000000000000001F;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 000000000000000000000014;
+			productRefGroup = 000000000000000000000013;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				000000000000000000000022,
+				000000000000000000000023,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		000000000000000000000015 /* appSources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				00000000000000000000000A,
+				00000000000000000000000B,
+				00000000000000000000000C,
+				00000000000000000000000D,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000016 /* testSources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				00000000000000000000000E,
+				00000000000000000000000F,
+				000000000000000000000010,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		000000000000000000000019 /* project-Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				GCC_OPTIMIZATION_LEVEL = 0;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+			};
+			name = Debug;
+		};
+		00000000000000000000001A /* app-Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Unisono/Unisono.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Unisono/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.aeirya.unisono;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		00000000000000000000001B /* tests-Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.aeirya.unisono.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		00000000000000000000001C /* project-Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				GCC_OPTIMIZATION_LEVEL = s;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+			};
+			name = Release;
+		};
+		00000000000000000000001D /* app-Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Unisono/Unisono.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Unisono/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.aeirya.unisono;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		00000000000000000000001E /* tests-Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.aeirya.unisono.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		00000000000000000000001F /* project */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				000000000000000000000019,
+				00000000000000000000001C,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		000000000000000000000020 /* app */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				00000000000000000000001A,
+				00000000000000000000001D,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		000000000000000000000021 /* tests */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				00000000000000000000001B,
+				00000000000000000000001E,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 000000000000000000000024 /* Project object */;
+}
