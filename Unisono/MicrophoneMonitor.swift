@@ -18,6 +18,10 @@ final class MicrophoneMonitor: ObservableObject {
 
     @Published private(set) var state: State = .requestingPermission
     @Published private(set) var reading: Reading?
+    let inputGain = InputGainController()
+    @Published private(set) var menuBarNote: String?
+    private var previousNote: String?
+    private var unstableNoteFrames = 0
 
     var pitch: PitchEstimate? { reading?.pitch }
     var inputLevel: InputLevel? { reading?.level }
@@ -42,6 +46,7 @@ final class MicrophoneMonitor: ObservableObject {
     }
 
     private var engine: AVAudioEngine?
+    private var engineObserver: NSObjectProtocol?
     private var activeSession: UUID?
     private let analysisQueue = DispatchQueue(label: "dev.aeirya.unisono.pitch", qos: .userInitiated)
     // These properties are accessed exclusively on analysisQueue.
@@ -50,7 +55,9 @@ final class MicrophoneMonitor: ObservableObject {
     private var samplesSinceAnalysis = 0
     private let detector = PitchDetector()
 
-    init() { resume() }
+    init(startListening: Bool = true) {
+        if startListening { resume() } else { state = .paused }
+    }
 
     func toggleListening() {
         if isListening { pause() } else { resume() }
@@ -59,6 +66,10 @@ final class MicrophoneMonitor: ObservableObject {
     func pause() {
         activeSession = nil
         stopEngine()
+        inputGain.endSession()
+        menuBarNote = nil
+        previousNote = nil
+        unstableNoteFrames = 0
         reading = nil
         state = .paused
     }
@@ -66,6 +77,9 @@ final class MicrophoneMonitor: ObservableObject {
     func resume() {
         guard !isListening else { return }
         reading = nil
+        #if UNISONO_UI_TEST
+        state = .listening
+        #else
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized:
             startEngine()
@@ -82,6 +96,7 @@ final class MicrophoneMonitor: ObservableObject {
         @unknown default:
             state = .unavailable("unknown authorization status")
         }
+        #endif
     }
 
     private func startEngine() {
@@ -113,6 +128,15 @@ final class MicrophoneMonitor: ObservableObject {
             engine = newEngine
             activeSession = session
             state = .listening
+            engineObserver = NotificationCenter.default.addObserver(
+                forName: .AVAudioEngineConfigurationChange, object: newEngine, queue: nil
+            ) { [weak self, weak newEngine] _ in
+                DispatchQueue.main.async { [weak self, weak newEngine] in
+                    guard let self, let newEngine, self.engine === newEngine else { return }
+                    self.pause()
+                    self.resume()
+                }
+            }
         } catch {
             newEngine.stop()
             input.removeTap(onBus: 0)
@@ -122,6 +146,10 @@ final class MicrophoneMonitor: ObservableObject {
 
     private func stopEngine() {
         guard let engine else { return }
+        if let engineObserver {
+            NotificationCenter.default.removeObserver(engineObserver)
+            self.engineObserver = nil
+        }
         engine.stop()
         engine.inputNode.removeTap(onBus: 0)
         self.engine = nil
@@ -147,7 +175,21 @@ final class MicrophoneMonitor: ObservableObject {
         )
         DispatchQueue.main.async { [weak self] in
             guard let self, self.activeSession == session else { return }
-            self.reading = reading
+            self.acceptReading(reading)
         }
+    }
+
+    func acceptReading(_ reading: Reading) {
+        let note = reading.pitch.flatMap { PitchNote.name(for: $0.frequency) }
+        // Ignore single-frame changes and clear an old note if the pitch stays unstable.
+        if note == previousNote {
+            if menuBarNote != note { menuBarNote = note }
+            unstableNoteFrames = 0
+        } else if menuBarNote != nil {
+            unstableNoteFrames += 1
+            if unstableNoteFrames >= 4 { menuBarNote = nil }
+        }
+        previousNote = note
+        self.reading = reading
     }
 }

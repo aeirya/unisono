@@ -16,3 +16,8 @@ jobs:
         run: |
           xcodebuild -project Unisono.xcodeproj -scheme Unisono -configuration Debug \
             -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO test
+      - name: Smoke test native panel
+        run: |
+          swiftc -D UNISONO_UI_TEST -parse-as-library Unisono/*.swift UnisonoTests/PanelSmokeTest.swift \
+            -o /tmp/unisono-panel-smoke
+          /tmp/unisono-panel-smoke

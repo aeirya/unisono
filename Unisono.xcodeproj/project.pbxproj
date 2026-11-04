@@ -6,6 +6,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		000000000000000000000025 /* app-InputGainController.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000026;
+		};
 		00000000000000000000000A /* app-UnisonoApp.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = 000000000000000000000001;
@@ -37,6 +41,12 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		000000000000000000000026 /* Unisono/InputGainController.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = InputGainController.swift;
+			sourceTree = "<group>";
+		};
 		000000000000000000000001 /* Unisono/UnisonoApp.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
@@ -122,6 +132,7 @@
 				000000000000000000000004,
 				000000000000000000000005,
 				000000000000000000000006,
+				000000000000000000000026,
 			);
 			path = Unisono;
 			sourceTree = "<group>";
@@ -224,6 +235,7 @@
 				00000000000000000000000B,
 				00000000000000000000000C,
 				00000000000000000000000D,
+				000000000000000000000025,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
