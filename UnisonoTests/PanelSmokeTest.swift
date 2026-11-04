@@ -60,6 +60,8 @@ enum PanelSmokeTest {
         }
         require(controlWidget.isVisible && controlWidget.isExpanded,
                 "Control-click on the status button should show expanded widget controls")
+        require(abs(controlWidget.frame.height - 274) < 1,
+                "Horizontal pitch graph should use the compact expanded layout")
         guard let controlRelease = NSEvent.mouseEvent(
             with: .leftMouseUp,
             location: button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil),
@@ -68,6 +70,16 @@ enum PanelSmokeTest {
         ) else { fatalError("Couldn’t create a Control-click release") }
         app.handleStatusButtonAction(button, event: controlRelease)
         require(controlWidget.isExpanded, "One Control-click should expand controls only once")
+        app.setGraphOrientationForTesting(.vertical)
+        pumpRunLoop(for: 0.3)
+        require(abs(controlWidget.frame.height - 334) < 1,
+                "Changing to vertical orientation should resize the expanded widget")
+        require(defaults.string(forKey: "pitchGraphOrientation") == "vertical",
+                "Graph orientation selection should persist")
+        app.setGraphOrientationForTesting(.horizontal)
+        pumpRunLoop(for: 0.3)
+        require(abs(controlWidget.frame.height - 274) < 1,
+                "Changing back to horizontal should restore the expanded size")
         controlWidget.setExpanded(false)
         require(panel.isVisible, "Control-click should keep the pitch panel open")
         guard let hostedView = panel.contentViewController?.view else {
@@ -152,6 +164,17 @@ enum PanelSmokeTest {
 
         microphone.pause()
         require(button.title.isEmpty && button.image != nil, "Pause should retain waveform fallback")
+        microphone.simulatePendingPermissionRequestForTesting()
+        require(microphone.statusText.contains("Requesting microphone permission"),
+                "A fresh resume should show that permission is pending")
+        microphone.timeoutPermissionRequestForTesting()
+        require(!microphone.isListening && microphone.statusText.contains("No permission prompt appeared"),
+                "A stalled permission prompt should recover to an actionable state")
+        microphone.toggleListening()
+        require(microphone.isListening, "Resume should recover after a stalled permission prompt")
+        microphone.pause()
+        microphone.toggleListening()
+        require(microphone.isListening, "Resume should unmute after the microphone has been paused")
         print("Unisono panel smoke test passed")
     }
 

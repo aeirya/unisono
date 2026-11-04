@@ -1,4 +1,5 @@
 import AVFoundation
+import AppKit
 import Combine
 import Foundation
 
@@ -10,6 +11,8 @@ final class MicrophoneMonitor: ObservableObject {
 
     enum State {
         case requestingPermission
+        case permissionNeeded
+        case permissionRequestTimedOut
         case listening
         case paused
         case denied
@@ -18,6 +21,7 @@ final class MicrophoneMonitor: ObservableObject {
 
     @Published private(set) var state: State = .requestingPermission
     @Published private(set) var reading: Reading?
+    @Published private(set) var pitchHistory: [Double?] = []
     let inputGain = InputGainController()
     @Published private(set) var menuBarNote: String?
     private var previousNote: String?
@@ -36,6 +40,8 @@ final class MicrophoneMonitor: ObservableObject {
     var statusText: String {
         switch state {
         case .requestingPermission: return "Requesting microphone permission…"
+        case .permissionNeeded: return "Allow microphone access, then press Resume"
+        case .permissionRequestTimedOut: return "No permission prompt appeared — check Microphone in System Settings, then press Resume"
         case .listening:
             if reading == nil { return "Waiting for microphone input…" }
             return pitch == nil ? "Listening · no reliable pitch" : "Listening"
@@ -48,6 +54,9 @@ final class MicrophoneMonitor: ObservableObject {
     private var engine: AVAudioEngine?
     private var engineObserver: NSObjectProtocol?
     private var activeSession: UUID?
+    private var permissionRestorePolicy: NSApplication.ActivationPolicy?
+    private var permissionRequestID: UUID?
+    private var permissionRequestTimeout: DispatchWorkItem?
     private let analysisQueue = DispatchQueue(label: "dev.aeirya.unisono.pitch", qos: .userInitiated)
     // These properties are accessed exclusively on analysisQueue.
     private var analysisSession: UUID?
@@ -74,8 +83,9 @@ final class MicrophoneMonitor: ObservableObject {
         state = .paused
     }
 
-    func resume() {
+    func resume(requestPermission: Bool = true) {
         guard !isListening else { return }
+        if case .requestingPermission = state { return }
         reading = nil
         #if UNISONO_UI_TEST
         state = .listening
@@ -84,13 +94,11 @@ final class MicrophoneMonitor: ObservableObject {
         case .authorized:
             startEngine()
         case .notDetermined:
-            state = .requestingPermission
-            AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
-                DispatchQueue.main.async {
-                    guard let self, case .requestingPermission = self.state else { return }
-                    if granted { self.startEngine() } else { self.state = .denied }
-                }
+            guard requestPermission else {
+                state = .permissionNeeded
+                return
             }
+            requestMicrophonePermission()
         case .denied, .restricted:
             state = .denied
         @unknown default:
@@ -98,6 +106,78 @@ final class MicrophoneMonitor: ObservableObject {
         }
         #endif
     }
+
+    private func requestMicrophonePermission() {
+        let application = NSApplication.shared
+        if application.activationPolicy() == .accessory,
+           application.setActivationPolicy(.regular) {
+            permissionRestorePolicy = .accessory
+        }
+        application.activate(ignoringOtherApps: true)
+        state = .requestingPermission
+        let requestID = UUID()
+        permissionRequestID = requestID
+        let timeout = DispatchWorkItem { [weak self] in
+            self?.finishPermissionRequest(requestID, result: .timedOut)
+        }
+        permissionRequestTimeout?.cancel()
+        permissionRequestTimeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: timeout)
+
+        // Let AppKit complete activation before asking the system to display its consent UI.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.permissionRequestID == requestID,
+                  case .requestingPermission = self.state else { return }
+            let completion: (Bool) -> Void = { [weak self] granted in
+                DispatchQueue.main.async {
+                    self?.finishPermissionRequest(requestID, result: granted ? .granted : .denied)
+                }
+            }
+            AVCaptureDevice.requestAccess(for: .audio, completionHandler: completion)
+        }
+    }
+
+    private enum PermissionResult {
+        case granted
+        case denied
+        case timedOut
+    }
+
+    private func finishPermissionRequest(_ requestID: UUID, result: PermissionResult) {
+        guard permissionRequestID == requestID else { return }
+        permissionRequestID = nil
+        permissionRequestTimeout?.cancel()
+        permissionRequestTimeout = nil
+        if let policy = permissionRestorePolicy {
+            permissionRestorePolicy = nil
+            NSApplication.shared.setActivationPolicy(policy)
+        }
+        guard case .requestingPermission = state else { return }
+        switch result {
+        case .granted:
+            startEngine()
+        case .denied:
+            state = .denied
+        case .timedOut:
+            state = .permissionRequestTimedOut
+        }
+    }
+
+    #if UNISONO_UI_TEST
+    func simulatePendingPermissionRequestForTesting() {
+        state = .requestingPermission
+        let requestID = UUID()
+        permissionRequestID = requestID
+        permissionRequestTimeout = DispatchWorkItem { [weak self] in
+            self?.finishPermissionRequest(requestID, result: .timedOut)
+        }
+    }
+
+    func timeoutPermissionRequestForTesting() {
+        guard let permissionRequestID else { return }
+        finishPermissionRequest(permissionRequestID, result: .timedOut)
+    }
+    #endif
 
     private func startEngine() {
         let newEngine = AVAudioEngine()
@@ -191,5 +271,10 @@ final class MicrophoneMonitor: ObservableObject {
         }
         previousNote = note
         self.reading = reading
+
+        pitchHistory.append(reading.pitch.flatMap { PitchNote.centsFromNearestNote(for: $0.frequency) })
+        if pitchHistory.count > PitchTrace.recentFrameCount {
+            pitchHistory.removeFirst(pitchHistory.count - PitchTrace.recentFrameCount)
+        }
     }
 }
