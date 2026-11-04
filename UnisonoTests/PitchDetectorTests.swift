@@ -56,6 +56,56 @@ final class PitchDetectorTests: XCTestCase {
         XCTAssertNil(PitchNote.name(for: 0))
     }
 
+    func testPitchDeviationIsMeasuredFromNearestEqualTemperamentNote() throws {
+        XCTAssertEqual(try XCTUnwrap(PitchNote.centsFromNearestNote(for: 440)), 0, accuracy: 0.0001)
+        let tenCentsSharp = 440 * pow(2, 10.0 / 1_200)
+        let tenCentsFlat = 440 * pow(2, -10.0 / 1_200)
+        XCTAssertEqual(try XCTUnwrap(PitchNote.centsFromNearestNote(for: tenCentsSharp)), 10, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(PitchNote.centsFromNearestNote(for: tenCentsFlat)), -10, accuracy: 0.0001)
+    }
+
+    func testCenteredPitchTraceKeepsCurrentFrameAtGraphCenter() throws {
+        let horizontal = PitchTrace.plot([-4, 2], acceptableCents: 10, orientation: .horizontal)
+        let horizontalCurrent = try XCTUnwrap(horizontal.last ?? nil)
+        XCTAssertEqual(horizontalCurrent.x, 0.5, accuracy: 0.0001)
+        XCTAssertEqual(horizontalCurrent.y, 0.5 - 2.0 / 30, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(horizontal.first ?? nil).x, 0, accuracy: 0.0001)
+
+        let vertical = PitchTrace.plot([-4, 2], acceptableCents: 10, orientation: .vertical)
+        let verticalCurrent = try XCTUnwrap(vertical.last ?? nil)
+        XCTAssertEqual(verticalCurrent.y, 0.5, accuracy: 0.0001)
+        XCTAssertEqual(verticalCurrent.x, 0.5 + 2.0 / 30, accuracy: 0.0001)
+    }
+
+    func testPitchTraceZoomAndAcceptanceBoundaries() {
+        XCTAssertEqual(PitchTrace.scale(for: 5), 12)
+        XCTAssertEqual(PitchTrace.scale(for: 15), 22.5)
+        XCTAssertTrue(PitchTrace.isInTune(10, acceptableCents: 10))
+        XCTAssertFalse(PitchTrace.isInTune(10.01, acceptableCents: 10))
+    }
+
+    func testCycleCountUsesRecentCenterCrossings() {
+        XCTAssertEqual(PitchTrace.cycleCount(in: [-3, 3, -3, 3]), 1.5, accuracy: 0.0001)
+        XCTAssertEqual(PitchTrace.cycleCount(in: [3, 0.4, -3]), 0.5, accuracy: 0.0001)
+        XCTAssertEqual(PitchTrace.cycleCount(in: [nil, 3, -3]), 0.5, accuracy: 0.0001)
+        XCTAssertEqual(PitchTrace.cycleCount(in: []), 0)
+    }
+
+    func testTraceUsesOnlyTheLatestThirtyTwoFrames() throws {
+        let trace = PitchTrace.plot((0..<40).map { Optional(Double($0)) },
+                                    acceptableCents: 10, orientation: .horizontal)
+        XCTAssertEqual(trace.count, PitchTrace.recentFrameCount)
+        XCTAssertEqual(try XCTUnwrap(trace.last ?? nil).cents, 39)
+
+        let microphone = MicrophoneMonitor(startListening: false)
+        for _ in 0..<40 {
+            microphone.acceptReading(.init(
+                pitch: PitchEstimate(frequency: 440, confidence: 1), level: nil
+            ))
+        }
+        XCTAssertEqual(microphone.pitchHistory.count, PitchTrace.recentFrameCount)
+    }
+
     func testInputLevelMeasuresRMSAndPeak() throws {
         let level = try XCTUnwrap(InputLevel(samples: tone(441, amplitude: 0.5)))
         XCTAssertEqual(level.rmsDBFS, -9.03, accuracy: 0.05)

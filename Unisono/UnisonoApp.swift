@@ -48,7 +48,7 @@ final class UnisonoApp: NSObject, NSApplicationDelegate {
         }
 
         #if !UNISONO_UI_TEST
-        microphone.resume()
+        microphone.resume(requestPermission: false)
         if CommandLine.arguments.contains("--show-widget") { preferences.showWidget = true }
         if CommandLine.arguments.contains("--show-panel") { showPanelWindow() }
         #endif
@@ -160,7 +160,7 @@ final class UnisonoApp: NSObject, NSApplicationDelegate {
             return
         }
         if widgetWindow == nil {
-            widgetWindow = PitchWidgetWindow(microphone: microphone)
+            widgetWindow = PitchWidgetWindow(microphone: microphone, preferences: preferences)
         }
         widgetWindow?.orderFrontRegardless()
     }
@@ -181,6 +181,10 @@ final class UnisonoApp: NSObject, NSApplicationDelegate {
 
     #if UNISONO_UI_TEST
     func setShowNoteForTesting(_ enabled: Bool) { preferences.showNote = enabled }
+    func setGraphOrientationForTesting(_ orientation: PitchTraceOrientation) {
+        preferences.graphOrientation = orientation
+        widgetWindow?.resizeForOrientation()
+    }
 
     @MainActor
     func renderPanelForTesting() -> CGImage? {
@@ -196,18 +200,34 @@ final class UnisonoApp: NSObject, NSApplicationDelegate {
 }
 
 private final class MenuBarPreferences: ObservableObject {
+    static let acceptableCentsChoices = [5, 10, 15, 20, 25]
+
     @Published var showWidget = false
 
     @Published var showNote: Bool {
         didSet { defaults.set(showNote, forKey: Self.key) }
     }
 
+    @Published var acceptableCents: Int {
+        didSet { defaults.set(acceptableCents, forKey: Self.acceptableCentsKey) }
+    }
+
+    @Published var graphOrientation: PitchTraceOrientation {
+        didSet { defaults.set(graphOrientation.rawValue, forKey: Self.graphOrientationKey) }
+    }
+
     private static let key = "showNoteInMenuBar"
+    private static let acceptableCentsKey = "acceptablePitchCents"
+    private static let graphOrientationKey = "pitchGraphOrientation"
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
         self.showNote = defaults.bool(forKey: Self.key)
+        let savedCents = defaults.object(forKey: Self.acceptableCentsKey) as? Int ?? 5
+        self.acceptableCents = Self.acceptableCentsChoices.contains(savedCents) ? savedCents : 5
+        let savedOrientation = defaults.string(forKey: Self.graphOrientationKey)
+        self.graphOrientation = savedOrientation.flatMap(PitchTraceOrientation.init(rawValue:)) ?? .horizontal
     }
 }
 
@@ -319,14 +339,17 @@ private struct DisplayPreferences: View {
 }
 
 final class PitchWidgetWindow: NSPanel {
-    private static let compactSize = NSSize(width: 144, height: 89)
-    private static let expandedSize = NSSize(width: 144, height: 137)
+    private static let compactSize = NSSize(width: 175, height: 108)
+    private static let horizontalExpandedSize = NSSize(width: 175, height: 274)
+    private static let verticalExpandedSize = NSSize(width: 175, height: 334)
     private let microphone: MicrophoneMonitor
+    private let preferences: MenuBarPreferences
     private var dragOffset: NSPoint?
     private(set) var isExpanded = false
 
-    init(microphone: MicrophoneMonitor) {
+    fileprivate init(microphone: MicrophoneMonitor, preferences: MenuBarPreferences) {
         self.microphone = microphone
+        self.preferences = preferences
         super.init(
             contentRect: NSRect(origin: .zero, size: Self.compactSize),
             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
@@ -338,7 +361,8 @@ final class PitchWidgetWindow: NSPanel {
         backgroundColor = .clear
         hasShadow = true
         contentView = NSHostingView(rootView: PitchWidget(
-            microphone: microphone, gain: microphone.inputGain, isExpanded: false
+            microphone: microphone, gain: microphone.inputGain, preferences: preferences,
+            isExpanded: false, onOrientationChange: { [weak self] in self?.resizeForOrientation() }
         ))
         contentMinSize = Self.compactSize
         contentMaxSize = Self.compactSize
@@ -354,15 +378,34 @@ final class PitchWidgetWindow: NSPanel {
     func setExpanded(_ expanded: Bool) {
         guard isExpanded != expanded else { return }
         isExpanded = expanded
-        let size = expanded ? Self.expandedSize : Self.compactSize
+        let size = sizeForCurrentLayout(expanded: expanded)
         let oldFrame = frame
         let newFrame = NSRect(x: oldFrame.minX, y: oldFrame.maxY - size.height,
                               width: size.width, height: size.height)
         contentMinSize = size
         contentMaxSize = size
         contentView = NSHostingView(rootView: PitchWidget(
-            microphone: microphone, gain: microphone.inputGain, isExpanded: expanded
+            microphone: microphone, gain: microphone.inputGain, preferences: preferences,
+            isExpanded: expanded, onOrientationChange: { [weak self] in self?.resizeForOrientation() }
         ))
+        setFrame(newFrame, display: true, animate: true)
+    }
+
+    private func sizeForCurrentLayout(expanded: Bool) -> NSSize {
+        guard expanded else { return Self.compactSize }
+        return preferences.graphOrientation == .vertical
+            ? Self.verticalExpandedSize
+            : Self.horizontalExpandedSize
+    }
+
+    func resizeForOrientation() {
+        guard isExpanded else { return }
+        let size = sizeForCurrentLayout(expanded: true)
+        let oldFrame = frame
+        let newFrame = NSRect(x: oldFrame.minX, y: oldFrame.maxY - size.height,
+                              width: size.width, height: size.height)
+        contentMinSize = size
+        contentMaxSize = size
         setFrame(newFrame, display: true, animate: true)
     }
 
@@ -373,7 +416,7 @@ final class PitchWidgetWindow: NSPanel {
                 setPinned(level != .floating)
             } else if event.modifierFlags.contains(.control) {
                 toggleExpanded()
-            } else if isExpanded && event.locationInWindow.y < 48 {
+            } else if isExpanded && event.locationInWindow.y < 100 {
                 super.sendEvent(event)
             } else {
                 dragOffset = event.locationInWindow
@@ -412,7 +455,9 @@ final class PitchWidgetWindow: NSPanel {
 private struct PitchWidget: View {
     @ObservedObject var microphone: MicrophoneMonitor
     @ObservedObject var gain: InputGainController
+    @ObservedObject var preferences: MenuBarPreferences
     let isExpanded: Bool
+    let onOrientationChange: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -424,6 +469,8 @@ private struct PitchWidget: View {
                 Text(microphone.frequencyText ?? "— Hz")
                     .font(.system(size: 11, weight: .medium))
             }
+            tuningIndicator
+
             HStack {
                 Text(microphone.isListening ? "MIC" : "MIC OFF")
                     .font(.system(size: 9, weight: .semibold))
@@ -432,6 +479,15 @@ private struct PitchWidget: View {
                     .font(.system(size: 10))
             }
             .foregroundStyle(.white.opacity(0.75))
+
+            if isExpanded && !microphone.isListening {
+                Text(microphone.statusText)
+                    .font(.system(size: 8))
+                    .foregroundStyle(.orange.opacity(0.9))
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("microphoneStatus")
+            }
 
             GeometryReader { track in
                 Capsule().fill(.white.opacity(0.17))
@@ -448,11 +504,69 @@ private struct PitchWidget: View {
                     .overlay(Color.white.opacity(0.2))
                     .padding(.vertical, 2)
 
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("RECENT PITCH")
+                            .font(.system(size: 8, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.62))
+                        Spacer(minLength: 0)
+                        Text(String(format: "%.1f cycles", PitchTrace.cycleCount(in: microphone.pitchHistory)))
+                            .font(.system(size: 8, weight: .medium))
+                            .foregroundStyle(isInTune ? Color.green : .orange)
+                            .monospacedDigit()
+                    }
+                    Group {
+                        if preferences.graphOrientation == .horizontal {
+                            pitchHistoryGraph.frame(height: 52)
+                        } else {
+                            HStack {
+                                Spacer(minLength: 0)
+                                pitchHistoryGraph.frame(width: 60, height: 112)
+                                Spacer(minLength: 0)
+                            }
+                        }
+                    }
+                    .accessibilityLabel("Live pitch history")
+                    .accessibilityValue(tuningAccessibilityValue)
+                }
+
+                HStack(spacing: 4) {
+                    Text("Accept")
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.75))
+                    Spacer(minLength: 0)
+                    Picker("Acceptable pitch range", selection: $preferences.acceptableCents) {
+                        ForEach(MenuBarPreferences.acceptableCentsChoices, id: \.self) { cents in
+                            Text("±\(cents)¢").tag(cents)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .font(.system(size: 10, weight: .medium))
+                    .accessibilityLabel("Acceptable pitch range")
+                }
+
+                HStack(spacing: 4) {
+                    Text("Graph")
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.75))
+                    Spacer(minLength: 0)
+                    Picker("Graph orientation", selection: graphOrientationBinding) {
+                        Text("↔").tag(PitchTraceOrientation.horizontal)
+                        Text("↕").tag(PitchTraceOrientation.vertical)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .frame(width: 66)
+                    .accessibilityLabel("Graph orientation")
+                }
+
                 HStack(spacing: 6) {
                     Button(microphone.isListening ? "Mute" : "Resume") {
                         microphone.toggleListening()
                     }
                     .accessibilityLabel(microphone.isListening ? "Mute microphone" : "Resume microphone")
+                    .accessibilityHint(microphone.statusText)
 
                     Button {
                         if gain.canRestore {
@@ -486,12 +600,72 @@ private struct PitchWidget: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
             RoundedRectangle(cornerRadius: 13)
-                .fill(Color(white: 0.17).opacity(0.93))
+                .fill(widgetBackground)
         }
         .overlay {
             RoundedRectangle(cornerRadius: 13)
                 .strokeBorder(.white.opacity(0.14), lineWidth: 1)
         }
+        .animation(.easeInOut(duration: 0.18), value: isInTune)
+    }
+
+    private var tuningIndicator: some View {
+        VStack(spacing: 3) {
+            HStack {
+                Text("PITCH")
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.62))
+                Spacer(minLength: 0)
+                Text(tuningText)
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(isInTune ? Color.green : .white.opacity(0.82))
+                    .monospacedDigit()
+            }
+
+            GeometryReader { geometry in
+                let width = geometry.size.width
+                let markerX = centsOffset.map {
+                    width * (0.5 + min(50, max(-50, $0)) / 100)
+                }
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.16))
+                    Capsule()
+                        .fill(Color.green.opacity(0.48))
+                        .frame(width: width * (Double(preferences.acceptableCents) / 50))
+                        .position(x: width / 2, y: 3)
+                    if let markerX {
+                        Capsule()
+                            .fill(isInTune ? Color.green : Color.white)
+                            .frame(width: 3, height: 11)
+                            .position(x: min(width - 1.5, max(1.5, markerX)), y: 3)
+                    }
+                }
+            }
+            .frame(height: 6)
+            .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Pitch tuning")
+        .accessibilityValue(tuningAccessibilityValue)
+    }
+
+    private var pitchHistoryGraph: PitchHistoryGraph {
+        PitchHistoryGraph(
+            samples: microphone.pitchHistory,
+            acceptableCents: Double(preferences.acceptableCents),
+            orientation: preferences.graphOrientation,
+            isOutOfTune: graphIsOutOfTune
+        )
+    }
+
+    private var graphOrientationBinding: Binding<PitchTraceOrientation> {
+        Binding(
+            get: { preferences.graphOrientation },
+            set: { orientation in
+                preferences.graphOrientation = orientation
+                onOrientationChange()
+            }
+        )
     }
 
     private var levelText: String {
@@ -512,6 +686,104 @@ private struct PitchWidget: View {
         default: return .white.opacity(0.55)
         }
     }
+
+    private var centsOffset: Double? {
+        microphone.pitch.flatMap { PitchNote.centsFromNearestNote(for: $0.frequency) }
+    }
+
+    private var isInTune: Bool {
+        guard let centsOffset else { return false }
+        return abs(centsOffset) <= Double(preferences.acceptableCents)
+    }
+
+    private var graphIsOutOfTune: Bool {
+        let currentCents = centsOffset ?? microphone.pitchHistory.reversed().compactMap { $0 }.first
+        guard let currentCents else { return false }
+        return !PitchTrace.isInTune(currentCents, acceptableCents: Double(preferences.acceptableCents))
+    }
+
+    private var tuningText: String {
+        guard let centsOffset else { return "— cents" }
+        if isInTune { return "IN TUNE" }
+        return String(format: "%@ %+.0f¢", centsOffset < 0 ? "FLAT" : "SHARP", centsOffset)
+    }
+
+    private var tuningAccessibilityValue: String {
+        guard let centsOffset else { return "No reliable pitch" }
+        return String(format: "%+.1f cents %@", centsOffset, isInTune ? "in tune" : "out of tune")
+    }
+
+    private var widgetBackground: Color {
+        isInTune
+            ? Color(red: 0.15, green: 0.22, blue: 0.16).opacity(0.96)
+            : Color(white: 0.17).opacity(0.93)
+    }
+
+}
+
+private struct PitchHistoryGraph: View {
+    let samples: [Double?]
+    let acceptableCents: Double
+    let orientation: PitchTraceOrientation
+    let isOutOfTune: Bool
+
+    var body: some View {
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            let height = geometry.size.height
+            let scale = PitchTrace.scale(for: acceptableCents)
+            let acceptanceFraction = min(1, acceptableCents / scale)
+            let points = PitchTrace.plot(samples, acceptableCents: acceptableCents, orientation: orientation)
+            let current = points.last.flatMap { $0 }
+
+            ZStack {
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(Color.white.opacity(0.055))
+                if orientation == .horizontal {
+                    Rectangle()
+                        .fill(Color.green.opacity(0.16))
+                        .frame(height: height * CGFloat(acceptanceFraction))
+                    Rectangle().fill(Color.white.opacity(0.24)).frame(height: 1)
+                    Rectangle().fill(Color.white.opacity(0.1)).frame(width: 1)
+                } else {
+                    Rectangle()
+                        .fill(Color.green.opacity(0.16))
+                        .frame(width: width * CGFloat(acceptanceFraction))
+                    Rectangle().fill(Color.white.opacity(0.24)).frame(width: 1)
+                    Rectangle().fill(Color.white.opacity(0.1)).frame(height: 1)
+                }
+
+                Path { path in
+                    var isContinuing = false
+                    for tracePoint in points {
+                        guard let tracePoint else {
+                            isContinuing = false
+                            continue
+                        }
+                        let point = CGPoint(x: width * CGFloat(tracePoint.x),
+                                            y: height * CGFloat(tracePoint.y))
+                        if isContinuing {
+                            path.addLine(to: point)
+                        } else {
+                            path.move(to: point)
+                            isContinuing = true
+                        }
+                    }
+                }
+                .stroke(isOutOfTune ? Color.red : Color.green,
+                        style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+
+                if let current {
+                    Circle()
+                        .fill(isOutOfTune ? Color.red : Color.green)
+                        .frame(width: 7, height: 7)
+                        .position(x: width * CGFloat(current.x), y: height * CGFloat(current.y))
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 5))
+        }
+    }
+
 }
 
 private struct InputGainControls: View {
