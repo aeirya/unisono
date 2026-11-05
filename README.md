@@ -19,7 +19,7 @@ The pitch panel stays open when recording starts, even if macOS hides the wavefo
 
 Turn on **Show floating widget** for a compact view of the note, frequency, and mic level. Drag it anywhere on screen and Option-click to toggle whether it stays above other apps. Use the same checkbox to hide it.
 
-Control-click the Unisono menu bar button to show the floating widget’s mic controls. Control-click the widget to expand or collapse its controls; right-click the widget does the same.
+Control-click the Unisono menu bar button or click the gear in the widget to open Preferences. Set the acceptable pitch range and graph orientation there. Right-click the widget for Expand/Collapse, Hide and Mute, Preferences, and Quit. Expand the widget and click the crossed-eye button in its bottom-right corner to mute and hide the app; click the menu bar icon to restore the widget. Option-click the widget to toggle whether it stays above other apps.
 
 From Terminal (on macOS with Xcode):
 

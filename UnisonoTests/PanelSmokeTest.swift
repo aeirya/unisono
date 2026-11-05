@@ -55,13 +55,11 @@ enum PanelSmokeTest {
             context: nil, eventNumber: 0, clickCount: 1, pressure: 1
         ) else { fatalError("Couldn’t create a Control-click on the status button") }
         app.handleStatusButtonAction(button, event: controlClick)
-        guard let controlWidget = app.widgetWindow else {
-            fatalError("Control-click should open the floating widget if it was hidden")
+        guard let preferencesWindow = app.preferencesWindow else {
+            fatalError("Control-click should open the Preferences window")
         }
-        require(controlWidget.isVisible && controlWidget.isExpanded,
-                "Control-click on the status button should show expanded widget controls")
-        require(abs(controlWidget.frame.height - 274) < 1,
-                "Horizontal pitch graph should use the compact expanded layout")
+        require(preferencesWindow.isVisible && preferencesWindow.title == "Preferences",
+                "Control-click on the status button should show Preferences")
         guard let controlRelease = NSEvent.mouseEvent(
             with: .leftMouseUp,
             location: button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil),
@@ -69,7 +67,14 @@ enum PanelSmokeTest {
             context: nil, eventNumber: 0, clickCount: 1, pressure: 1
         ) else { fatalError("Couldn’t create a Control-click release") }
         app.handleStatusButtonAction(button, event: controlRelease)
-        require(controlWidget.isExpanded, "One Control-click should expand controls only once")
+        require(preferencesWindow.isVisible, "A Control-click should leave Preferences open")
+        app.setWidgetVisible(true)
+        guard let controlWidget = app.widgetWindow else {
+            fatalError("Expected the floating widget")
+        }
+        controlWidget.setExpanded(true)
+        require(abs(controlWidget.frame.height - 274) < 1,
+                "Horizontal pitch graph should use the compact expanded layout")
         app.setGraphOrientationForTesting(.vertical)
         pumpRunLoop(for: 0.3)
         require(abs(controlWidget.frame.height - 334) < 1,
@@ -92,7 +97,7 @@ enum PanelSmokeTest {
             fatalError("Couldn’t render the SwiftUI panel")
         }
         var labels = visibleText(in: renderedPanel)
-        for expected in ["Note", "Frequency", "Mic level", "Show note in menu bar", "Boost mic", "Resume mic", "Quit"] {
+        for expected in ["Note", "Frequency", "Mic level", "Preferences", "Boost mic", "Resume mic", "Quit"] {
             require(containsPhrase(expected, in: labels),
                     "Expected visible SwiftUI text \(expected); found: \(labels)")
         }
