@@ -11,8 +11,10 @@ final class UnisonoApp: NSObject, NSApplicationDelegate {
     private var labelObservation: AnyCancellable?
     private var widgetObservation: AnyCancellable?
     private var modifiedClickHandledOnDown = false
+    private var hiddenByWidgetButton = false
     private(set) var statusItem: NSStatusItem?
     private(set) var panelWindow: NSPanel?
+    private(set) var preferencesWindow: NSPanel?
     private(set) var widgetWindow: PitchWidgetWindow?
 
     static func main() {
@@ -76,7 +78,7 @@ final class UnisonoApp: NSObject, NSApplicationDelegate {
             button.imagePosition = .imageOnly
             button.setAccessibilityLabel("Unisono")
         }
-        button.toolTip = "Unisono. Control-click for widget controls."
+        button.toolTip = "Unisono. Control-click for preferences."
     }
 
     private func isControlsClick(_ event: NSEvent?) -> Bool {
@@ -104,11 +106,18 @@ final class UnisonoApp: NSObject, NSApplicationDelegate {
         }
         if isControlsClick(event) {
             if isMouseDown { modifiedClickHandledOnDown = true }
-            toggleWidgetControls()
+            showPreferencesWindow()
             return
         }
         if event.type == .leftMouseDown || event.type == .rightMouseDown { return }
-        if event.type == .leftMouseUp { togglePanel(sender) }
+        if event.type == .leftMouseUp {
+            if hiddenByWidgetButton {
+                hiddenByWidgetButton = false
+                setWidgetVisible(true)
+            } else {
+                togglePanel(sender)
+            }
+        }
     }
 
     @objc private func statusButtonAction(_ sender: NSStatusBarButton) {
@@ -149,34 +158,58 @@ final class UnisonoApp: NSObject, NSApplicationDelegate {
     }
 
     private func makePanelContent() -> NSHostingController<PitchPanel> {
-        let hosting = NSHostingController(rootView: PitchPanel(microphone: microphone, preferences: preferences))
+        let hosting = NSHostingController(rootView: PitchPanel(
+            microphone: microphone,
+            onOpenPreferences: { [weak self] in self?.showPreferencesWindow() }
+        ))
         hosting.sizingOptions = [.preferredContentSize, .minSize]
         return hosting
     }
 
+    private func showPreferencesWindow() {
+        if preferencesWindow == nil {
+            let panel = NSPanel(
+                contentRect: NSRect(x: 0, y: 0, width: 340, height: 410),
+                styleMask: [.titled, .closable, .utilityWindow], backing: .buffered, defer: false
+            )
+            panel.title = "Preferences"
+            panel.isReleasedWhenClosed = false
+            panel.hidesOnDeactivate = false
+            panel.contentViewController = NSHostingController(rootView: PreferencesView(
+                microphone: microphone,
+                preferences: preferences,
+                onOrientationChange: { [weak self] in self?.widgetWindow?.resizeForOrientation() }
+            ))
+            panel.center()
+            preferencesWindow = panel
+        }
+        preferencesWindow?.makeKeyAndOrderFront(nil)
+        NSApplication.shared.activate(ignoringOtherApps: true)
+    }
+
     func setWidgetVisible(_ visible: Bool) {
         guard visible else {
+            hiddenByWidgetButton = false
             widgetWindow?.orderOut(nil)
             return
         }
         if widgetWindow == nil {
-            widgetWindow = PitchWidgetWindow(microphone: microphone, preferences: preferences)
+            widgetWindow = PitchWidgetWindow(
+                microphone: microphone,
+                preferences: preferences,
+                onOpenPreferences: { [weak self] in self?.showPreferencesWindow() },
+                onHide: { [weak self] in self?.hideAndMuteWidget() }
+            )
         }
         widgetWindow?.orderFrontRegardless()
     }
 
-    private func toggleWidgetControls() {
-        guard let widgetWindow else {
-            setWidgetVisible(true)
-            widgetWindow?.setExpanded(true)
-            return
-        }
-        if !widgetWindow.isVisible {
-            setWidgetVisible(true)
-            widgetWindow.setExpanded(true)
-        } else {
-            widgetWindow.toggleExpanded()
-        }
+    private func hideAndMuteWidget() {
+        microphone.pause()
+        hiddenByWidgetButton = true
+        widgetWindow?.orderOut(nil)
+        panelWindow?.orderOut(nil)
+        preferencesWindow?.orderOut(nil)
     }
 
     #if UNISONO_UI_TEST
@@ -233,7 +266,7 @@ private final class MenuBarPreferences: ObservableObject {
 
 private struct PitchPanel: View {
     @ObservedObject var microphone: MicrophoneMonitor
-    @ObservedObject var preferences: MenuBarPreferences
+    let onOpenPreferences: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -268,14 +301,14 @@ private struct PitchPanel: View {
 
             InputGainControls(gain: microphone.inputGain, isListening: microphone.isListening)
 
-            DisplayPreferences(preferences: preferences)
-                .font(.caption)
-
             Divider()
 
             HStack {
                 Button(microphone.isListening ? "Pause mic" : "Resume mic") {
                     microphone.toggleListening()
+                }
+                Button(action: onOpenPreferences) {
+                    Label("Preferences…", systemImage: "gearshape")
                 }
                 Spacer()
                 Button("Quit") {
@@ -326,15 +359,60 @@ private struct PitchPanel: View {
     }
 }
 
-private struct DisplayPreferences: View {
+private struct PreferencesView: View {
+    @ObservedObject var microphone: MicrophoneMonitor
     @ObservedObject var preferences: MenuBarPreferences
+    let onOrientationChange: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Display").font(.headline)
             Toggle("Show note in menu bar", isOn: $preferences.showNote)
             Toggle("Show floating widget", isOn: $preferences.showWidget)
+
+            Divider()
+
+            Text("Pitch tuning").font(.headline)
+            Picker("Acceptable range", selection: $preferences.acceptableCents) {
+                ForEach(MenuBarPreferences.acceptableCentsChoices, id: \.self) { cents in
+                    Text("±\(cents)¢").tag(cents)
+                }
+            }
+            .accessibilityLabel("Acceptable pitch range")
+
+            Picker("Graph orientation", selection: orientationBinding) {
+                Text("Horizontal").tag(PitchTraceOrientation.horizontal)
+                Text("Vertical").tag(PitchTraceOrientation.vertical)
+            }
+            .pickerStyle(.segmented)
+            .accessibilityLabel("Graph orientation")
+
+            Divider()
+
+            Text("Microphone").font(.headline)
+            HStack {
+                Button(microphone.isListening ? "Mute mic" : "Unmute mic") {
+                    microphone.toggleListening()
+                }
+                Spacer()
+                Button("Quit") {
+                    NSApplication.shared.terminate(nil)
+                }
+            }
+            InputGainControls(gain: microphone.inputGain, isListening: microphone.isListening)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(20)
+        .frame(width: 340, alignment: .leading)
+    }
+
+    private var orientationBinding: Binding<PitchTraceOrientation> {
+        Binding(
+            get: { preferences.graphOrientation },
+            set: { orientation in
+                preferences.graphOrientation = orientation
+                onOrientationChange()
+            }
+        )
     }
 }
 
@@ -344,12 +422,21 @@ final class PitchWidgetWindow: NSPanel {
     private static let verticalExpandedSize = NSSize(width: 175, height: 334)
     private let microphone: MicrophoneMonitor
     private let preferences: MenuBarPreferences
+    private let onOpenPreferences: () -> Void
+    private let onHide: () -> Void
     private var dragOffset: NSPoint?
     private(set) var isExpanded = false
 
-    fileprivate init(microphone: MicrophoneMonitor, preferences: MenuBarPreferences) {
+    fileprivate init(
+        microphone: MicrophoneMonitor,
+        preferences: MenuBarPreferences,
+        onOpenPreferences: @escaping () -> Void,
+        onHide: @escaping () -> Void
+    ) {
         self.microphone = microphone
         self.preferences = preferences
+        self.onOpenPreferences = onOpenPreferences
+        self.onHide = onHide
         super.init(
             contentRect: NSRect(origin: .zero, size: Self.compactSize),
             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
@@ -362,7 +449,7 @@ final class PitchWidgetWindow: NSPanel {
         hasShadow = true
         contentView = NSHostingView(rootView: PitchWidget(
             microphone: microphone, gain: microphone.inputGain, preferences: preferences,
-            isExpanded: false, onOrientationChange: { [weak self] in self?.resizeForOrientation() }
+            isExpanded: false, onOpenPreferences: onOpenPreferences, onHide: onHide
         ))
         contentMinSize = Self.compactSize
         contentMaxSize = Self.compactSize
@@ -386,7 +473,7 @@ final class PitchWidgetWindow: NSPanel {
         contentMaxSize = size
         contentView = NSHostingView(rootView: PitchWidget(
             microphone: microphone, gain: microphone.inputGain, preferences: preferences,
-            isExpanded: expanded, onOrientationChange: { [weak self] in self?.resizeForOrientation() }
+            isExpanded: expanded, onOpenPreferences: onOpenPreferences, onHide: onHide
         ))
         setFrame(newFrame, display: true, animate: true)
     }
@@ -414,6 +501,12 @@ final class PitchWidgetWindow: NSPanel {
         case .leftMouseDown:
             if event.modifierFlags.contains(.option) {
                 setPinned(level != .floating)
+            } else if isHideButtonClick(at: event.locationInWindow) &&
+                        event.modifierFlags.contains(.control) {
+                NSApplication.shared.terminate(nil)
+            } else if isHideButtonClick(at: event.locationInWindow) ||
+                        isPreferencesButtonClick(at: event.locationInWindow) {
+                super.sendEvent(event)
             } else if event.modifierFlags.contains(.control) {
                 toggleExpanded()
             } else if isExpanded && event.locationInWindow.y < 100 {
@@ -422,7 +515,7 @@ final class PitchWidgetWindow: NSPanel {
                 dragOffset = event.locationInWindow
             }
         case .rightMouseDown:
-            toggleExpanded()
+            showContextMenu(at: event.locationInWindow)
         case .leftMouseDragged:
             if let dragOffset {
                 let pointer = convertPoint(toScreen: event.locationInWindow)
@@ -441,6 +534,38 @@ final class PitchWidgetWindow: NSPanel {
         }
     }
 
+    private func showContextMenu(at point: NSPoint) {
+        let menu = NSMenu()
+        let expand = NSMenuItem(title: isExpanded ? "Collapse" : "Expand", action: #selector(toggleExpandedFromMenu), keyEquivalent: "")
+        expand.target = self
+        menu.addItem(expand)
+        menu.addItem(.separator())
+        let hide = NSMenuItem(title: "Hide and Mute", action: #selector(hideFromMenu), keyEquivalent: "")
+        hide.target = self
+        menu.addItem(hide)
+        let preferences = NSMenuItem(title: "Preferences…", action: #selector(preferencesFromMenu), keyEquivalent: "")
+        preferences.target = self
+        menu.addItem(preferences)
+        menu.addItem(.separator())
+        let quit = NSMenuItem(title: "Quit Unisono", action: #selector(quitFromMenu), keyEquivalent: "")
+        quit.target = self
+        menu.addItem(quit)
+        menu.popUp(positioning: nil, at: point, in: contentView)
+    }
+
+    @objc private func toggleExpandedFromMenu() { toggleExpanded() }
+    @objc private func hideFromMenu() { onHide() }
+    @objc private func preferencesFromMenu() { onOpenPreferences() }
+    @objc private func quitFromMenu() { NSApplication.shared.terminate(nil) }
+
+    private func isPreferencesButtonClick(at point: NSPoint) -> Bool {
+        point.x >= frame.width - 38 && point.y >= frame.height - 54
+    }
+
+    private func isHideButtonClick(at point: NSPoint) -> Bool {
+        isExpanded && point.x >= frame.width - 38 && point.y <= 38
+    }
+
     private func setPinned(_ pinned: Bool) {
         level = pinned ? .floating : .normal
         collectionBehavior = pinned
@@ -457,7 +582,8 @@ private struct PitchWidget: View {
     @ObservedObject var gain: InputGainController
     @ObservedObject var preferences: MenuBarPreferences
     let isExpanded: Bool
-    let onOrientationChange: () -> Void
+    let onOpenPreferences: () -> Void
+    let onHide: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -468,6 +594,7 @@ private struct PitchWidget: View {
                 Spacer(minLength: 0)
                 Text(microphone.frequencyText ?? "— Hz")
                     .font(.system(size: 11, weight: .medium))
+                    .padding(.trailing, 28)
             }
             tuningIndicator
 
@@ -530,37 +657,6 @@ private struct PitchWidget: View {
                     .accessibilityValue(tuningAccessibilityValue)
                 }
 
-                HStack(spacing: 4) {
-                    Text("Accept")
-                        .font(.system(size: 9, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.75))
-                    Spacer(minLength: 0)
-                    Picker("Acceptable pitch range", selection: $preferences.acceptableCents) {
-                        ForEach(MenuBarPreferences.acceptableCentsChoices, id: \.self) { cents in
-                            Text("±\(cents)¢").tag(cents)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .font(.system(size: 10, weight: .medium))
-                    .accessibilityLabel("Acceptable pitch range")
-                }
-
-                HStack(spacing: 4) {
-                    Text("Graph")
-                        .font(.system(size: 9, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.75))
-                    Spacer(minLength: 0)
-                    Picker("Graph orientation", selection: graphOrientationBinding) {
-                        Text("↔").tag(PitchTraceOrientation.horizontal)
-                        Text("↕").tag(PitchTraceOrientation.vertical)
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .frame(width: 66)
-                    .accessibilityLabel("Graph orientation")
-                }
-
                 HStack(spacing: 6) {
                     Button(microphone.isListening ? "Mute" : "Resume") {
                         microphone.toggleListening()
@@ -605,6 +701,34 @@ private struct PitchWidget: View {
         .overlay {
             RoundedRectangle(cornerRadius: 13)
                 .strokeBorder(.white.opacity(0.14), lineWidth: 1)
+        }
+        .overlay(alignment: .topTrailing) {
+                Button(action: onOpenPreferences) {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.74))
+                        .frame(width: 20, height: 20)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(12)
+                .accessibilityLabel("Preferences")
+                .help("Open Preferences")
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if isExpanded {
+                Button(action: onHide) {
+                    Image(systemName: "eye.slash")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.74))
+                        .frame(width: 20, height: 20)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(12)
+                .accessibilityLabel("Hide and mute")
+                .help("Hide and mute. Control-click to quit.")
+            }
         }
         .animation(.easeInOut(duration: 0.18), value: isInTune)
     }
@@ -655,16 +779,6 @@ private struct PitchWidget: View {
             acceptableCents: Double(preferences.acceptableCents),
             orientation: preferences.graphOrientation,
             isOutOfTune: graphIsOutOfTune
-        )
-    }
-
-    private var graphOrientationBinding: Binding<PitchTraceOrientation> {
-        Binding(
-            get: { preferences.graphOrientation },
-            set: { orientation in
-                preferences.graphOrientation = orientation
-                onOrientationChange()
-            }
         )
     }
 
