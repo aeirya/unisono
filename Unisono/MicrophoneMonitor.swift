@@ -30,7 +30,7 @@ final class MicrophoneMonitor: ObservableObject {
             startEngine()
         }
     }
-    @Published var karaokeReverbAmount = 58.0 {
+    @Published var karaokeReverbAmount = 20.0 {
         didSet { reverb?.wetDryMix = Float(karaokeReverbAmount) }
     }
     @Published var karaokeMonitorLevel = 0.2 {
@@ -39,7 +39,6 @@ final class MicrophoneMonitor: ObservableObject {
             engine?.mainMixerNode.outputVolume = Float(karaokeMonitorLevel)
         }
     }
-    @Published private(set) var karaokeEchoCancellationEnabled = false
     let inputGain = InputGainController()
     @Published private(set) var menuBarNote: String?
     private var previousNote: String?
@@ -202,18 +201,6 @@ final class MicrophoneMonitor: ObservableObject {
     private func startEngine() {
         let newEngine = AVAudioEngine()
         let input = newEngine.inputNode
-        var echoCancellationEnabled = false
-        if karaokeMonitorEnabled {
-            let output = newEngine.outputNode
-            do {
-                try input.setVoiceProcessingEnabled(true)
-                try output.setVoiceProcessingEnabled(true)
-                echoCancellationEnabled = true
-            } catch {
-                if input.isVoiceProcessingEnabled { try? input.setVoiceProcessingEnabled(false) }
-                if output.isVoiceProcessingEnabled { try? output.setVoiceProcessingEnabled(false) }
-            }
-        }
         let format = input.outputFormat(forBus: 0)
         guard format.channelCount > 0, format.sampleRate > 0 else {
             state = .unavailable("no input device")
@@ -225,7 +212,7 @@ final class MicrophoneMonitor: ObservableObject {
         var activeReverb: AVAudioUnitReverb?
         if karaokeMonitorEnabled {
             let karaokeReverb = AVAudioUnitReverb()
-            karaokeReverb.loadFactoryPreset(.largeHall)
+            karaokeReverb.loadFactoryPreset(.smallRoom)
             karaokeReverb.wetDryMix = Float(karaokeReverbAmount)
             let karaokeInputMixer = AVAudioMixerNode()
             newEngine.attach(karaokeInputMixer)
@@ -234,12 +221,7 @@ final class MicrophoneMonitor: ObservableObject {
             let reverbFormat = karaokeReverb.inputFormat(forBus: 0)
             newEngine.connect(karaokeInputMixer, to: karaokeReverb, format: reverbFormat)
             newEngine.connect(karaokeReverb, to: newEngine.mainMixerNode, format: reverbFormat)
-            if echoCancellationEnabled {
-                newEngine.connect(newEngine.mainMixerNode, to: newEngine.outputNode, format: format)
-            }
-            newEngine.mainMixerNode.outputVolume = echoCancellationEnabled
-                ? Float(karaokeMonitorLevel)
-                : min(Float(karaokeMonitorLevel), 0.08)
+            newEngine.mainMixerNode.outputVolume = Float(karaokeMonitorLevel)
             analysisNode = karaokeInputMixer
             analysisFormat = karaokeInputMixer.outputFormat(forBus: 0)
             activeReverb = karaokeReverb
@@ -249,7 +231,7 @@ final class MicrophoneMonitor: ObservableObject {
         }
 
         let session = UUID()
-        analysisNode.installTap(onBus: 0, bufferSize: 4_096, format: analysisFormat) { [weak self] buffer, _ in
+        analysisNode.installTap(onBus: 0, bufferSize: 512, format: analysisFormat) { [weak self] buffer, _ in
             guard let self, let channel = buffer.floatChannelData?[0] else { return }
             let count = Int(buffer.frameLength)
             guard count > 0 else { return }
@@ -268,7 +250,6 @@ final class MicrophoneMonitor: ObservableObject {
             engine = newEngine
             reverb = activeReverb
             analysisTapNode = analysisNode
-            karaokeEchoCancellationEnabled = echoCancellationEnabled
             activeSession = session
             state = .listening
             engineObserver = NotificationCenter.default.addObserver(
@@ -298,7 +279,6 @@ final class MicrophoneMonitor: ObservableObject {
         analysisTapNode = nil
         self.engine = nil
         reverb = nil
-        karaokeEchoCancellationEnabled = false
     }
 
     private func process(_ chunk: [Float], sampleRate: Double, session: UUID) {
@@ -308,11 +288,11 @@ final class MicrophoneMonitor: ObservableObject {
             samplesSinceAnalysis = 0
         }
         recentSamples.append(contentsOf: chunk)
-        if recentSamples.count > 8_192 {
-            recentSamples.removeFirst(recentSamples.count - 8_192)
+        if recentSamples.count > 4_096 {
+            recentSamples.removeFirst(recentSamples.count - 4_096)
         }
         samplesSinceAnalysis += chunk.count
-        guard recentSamples.count >= 8_192, samplesSinceAnalysis >= 2_048 else { return }
+        guard recentSamples.count >= 4_096, samplesSinceAnalysis >= 512 else { return }
         samplesSinceAnalysis = 0
 
         let reading = Reading(
