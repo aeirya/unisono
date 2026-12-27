@@ -12,13 +12,15 @@ final class UnisonoApp: NSObject, NSApplicationDelegate {
     private var widgetObservation: AnyCancellable?
     private var modifiedClickHandledOnDown = false
     private var hiddenByWidgetButton = false
+    private(set) var mainWindow: NSWindow?
     private(set) var statusItem: NSStatusItem?
     private(set) var panelWindow: NSPanel?
-    private(set) var preferencesWindow: NSPanel?
+    private(set) var preferencesWindow: NSWindow?
     private(set) var widgetWindow: PitchWidgetWindow?
 
     static func main() {
         let app = NSApplication.shared
+        app.setActivationPolicy(.regular)
         let microphone = MicrophoneMonitor(startListening: false)
         let delegate = UnisonoApp(microphone: microphone, defaults: .standard)
         app.delegate = delegate
@@ -50,6 +52,7 @@ final class UnisonoApp: NSObject, NSApplicationDelegate {
         }
 
         #if !UNISONO_UI_TEST
+        showMainWindow()
         microphone.resume(requestPermission: false)
         if CommandLine.arguments.contains("--show-widget") { preferences.showWidget = true }
         if CommandLine.arguments.contains("--show-panel") { showPanelWindow() }
@@ -57,8 +60,31 @@ final class UnisonoApp: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showPanelWindow()
+        showMainWindow()
         return false
+    }
+
+    private func showMainWindow() {
+        if mainWindow == nil {
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 760, height: 680),
+                styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                backing: .buffered,
+                defer: false
+            )
+            window.title = "Unisono"
+            window.minSize = NSSize(width: 640, height: 560)
+            window.isReleasedWhenClosed = false
+            window.contentViewController = NSHostingController(rootView: PitchDashboardView(
+                microphone: microphone,
+                preferences: preferences,
+                onOpenSettings: { [weak self] in self?.showPreferencesWindow() }
+            ))
+            window.center()
+            mainWindow = window
+        }
+        mainWindow?.makeKeyAndOrderFront(nil)
+        NSApplication.shared.activate(ignoringOtherApps: true)
     }
 
     private func updateLabel(note: String?) {
@@ -168,20 +194,20 @@ final class UnisonoApp: NSObject, NSApplicationDelegate {
 
     private func showPreferencesWindow() {
         if preferencesWindow == nil {
-            let panel = NSPanel(
-                contentRect: NSRect(x: 0, y: 0, width: 340, height: 410),
-                styleMask: [.titled, .closable, .utilityWindow], backing: .buffered, defer: false
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 480, height: 540),
+                styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
             )
-            panel.title = "Preferences"
-            panel.isReleasedWhenClosed = false
-            panel.hidesOnDeactivate = false
-            panel.contentViewController = NSHostingController(rootView: PreferencesView(
+            window.title = "Unisono Settings"
+            window.isReleasedWhenClosed = false
+            window.contentViewController = NSHostingController(rootView: PreferencesView(
                 microphone: microphone,
                 preferences: preferences,
                 onOrientationChange: { [weak self] in self?.widgetWindow?.resizeForOrientation() }
             ))
-            panel.center()
-            preferencesWindow = panel
+            window.minSize = NSSize(width: 440, height: 500)
+            window.center()
+            preferencesWindow = window
         }
         preferencesWindow?.makeKeyAndOrderFront(nil)
         NSApplication.shared.activate(ignoringOtherApps: true)
@@ -235,7 +261,9 @@ final class UnisonoApp: NSObject, NSApplicationDelegate {
 private final class MenuBarPreferences: ObservableObject {
     static let acceptableCentsChoices = [5, 10, 15, 20, 25]
 
-    @Published var showWidget = false
+    @Published var showWidget: Bool {
+        didSet { defaults.set(showWidget, forKey: Self.showWidgetKey) }
+    }
 
     @Published var showNote: Bool {
         didSet { defaults.set(showNote, forKey: Self.key) }
@@ -250,12 +278,14 @@ private final class MenuBarPreferences: ObservableObject {
     }
 
     private static let key = "showNoteInMenuBar"
+    private static let showWidgetKey = "showFloatingWidget"
     private static let acceptableCentsKey = "acceptablePitchCents"
     private static let graphOrientationKey = "pitchGraphOrientation"
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
+        self.showWidget = defaults.object(forKey: Self.showWidgetKey) as? Bool ?? true
         self.showNote = defaults.bool(forKey: Self.key)
         let savedCents = defaults.object(forKey: Self.acceptableCentsKey) as? Int ?? 5
         self.acceptableCents = Self.acceptableCentsChoices.contains(savedCents) ? savedCents : 5
@@ -303,16 +333,23 @@ private struct PitchPanel: View {
 
             Divider()
 
-            HStack {
-                Button(microphone.isListening ? "Pause mic" : "Resume mic") {
-                    microphone.toggleListening()
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Button(microphone.isListening ? "Pause mic" : "Resume mic") {
+                        microphone.toggleListening()
+                    }
+                    Spacer(minLength: 8)
+                    Button(action: onOpenPreferences) {
+                        Label("Preferences", systemImage: "gearshape")
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
                 }
-                Button(action: onOpenPreferences) {
-                    Label("Preferences…", systemImage: "gearshape")
-                }
-                Spacer()
-                Button("Quit") {
-                    NSApplication.shared.terminate(nil)
+                HStack {
+                    Spacer()
+                    Button("Quit") {
+                        NSApplication.shared.terminate(nil)
+                    }
                 }
             }
         }
@@ -359,50 +396,245 @@ private struct PitchPanel: View {
     }
 }
 
+private struct PitchDashboardView: View {
+    @ObservedObject var microphone: MicrophoneMonitor
+    @ObservedObject var preferences: MenuBarPreferences
+    let onOpenSettings: () -> Void
+
+    private var cents: Double? {
+        microphone.pitch.flatMap { PitchNote.centsFromNearestNote(for: $0.frequency) }
+    }
+
+    private var inTune: Bool {
+        guard let cents else { return false }
+        return PitchTrace.isInTune(cents, acceptableCents: Double(preferences.acceptableCents))
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 12) {
+                    Image(systemName: "waveform")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(.tint)
+                        .frame(width: 42, height: 42)
+                        .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Unisono").font(.title2.weight(.semibold))
+                        Text("Live singing pitch monitor").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Label(microphone.isListening ? "Listening" : "Paused",
+                          systemImage: microphone.isListening ? "waveform" : "pause.fill")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(microphone.isListening ? Color.green : Color.secondary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(.quaternary, in: Capsule())
+                    Button(action: onOpenSettings) {
+                        Label("Settings", systemImage: "slider.horizontal.3")
+                    }
+                    .buttonStyle(.bordered)
+                }
+
+                HStack(spacing: 22) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("CURRENT NOTE")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .tracking(1.1)
+                        Text(microphone.noteName ?? "—")
+                            .font(.system(size: 76, weight: .medium, design: .rounded))
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+                            .accessibilityLabel("Note \(microphone.noteName ?? "unavailable")")
+                        Text(microphone.frequencyText ?? "Waiting for a clear note")
+                            .font(.title3.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 20)
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack {
+                            Text(cents.map { String(format: "%+.1f¢", $0) } ?? "—")
+                                .font(.title3.weight(.semibold).monospacedDigit())
+                            Spacer()
+                            Text(inTune ? "IN TUNE" : "PITCH OFFSET")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(inTune ? .green : .secondary)
+                        }
+                        DashboardTuningMeter(cents: cents,
+                            acceptableCents: Double(preferences.acceptableCents), inTune: inTune)
+                        HStack {
+                            Text("−50¢ FLAT")
+                            Spacer()
+                            Text("CENTER")
+                            Spacer()
+                            Text("SHARP +50¢")
+                        }
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.tertiary)
+                    }
+                    .frame(maxWidth: 330)
+                }
+                .padding(24)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+                .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(.quaternary, lineWidth: 1))
+
+                HStack(alignment: .top, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Pitch history").font(.headline)
+                                Text("Recent notes, updated live").font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Picker("Graph orientation", selection: Binding(
+                                get: { preferences.graphOrientation },
+                                set: { preferences.graphOrientation = $0 }
+                            )) {
+                                Text("Horizontal").tag(PitchTraceOrientation.horizontal)
+                                Text("Vertical").tag(PitchTraceOrientation.vertical)
+                            }
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
+                            .frame(width: 190)
+                        }
+                        PitchHistoryGraph(samples: microphone.pitchHistory,
+                            acceptableCents: Double(preferences.acceptableCents),
+                            orientation: preferences.graphOrientation,
+                            isOutOfTune: cents.map { !PitchTrace.isInTune($0,
+                                acceptableCents: Double(preferences.acceptableCents)) } ?? false)
+                            .frame(height: 154)
+                            .accessibilityLabel("Live pitch history")
+                    }
+                    .padding(20)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 18))
+                    .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.quaternary, lineWidth: 1))
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Input level").font(.headline)
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(microphone.inputLevel.map { String(format: "%.0f", $0.rmsDBFS) } ?? "—")
+                                .font(.system(size: 32, weight: .medium, design: .rounded)).monospacedDigit()
+                            Text("dBFS").font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        ProgressView(value: microphone.inputLevel.map {
+                            ($0.rmsDBFS - InputLevel.floorDBFS) / -InputLevel.floorDBFS
+                        } ?? 0)
+                            .tint(microphone.inputLevel?.range == .nearClipping ? .red : .accentColor)
+                        Text(microphone.inputLevel.map { rangeDescription($0.range) } ?? "Waiting for audio")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Divider()
+                        InputGainControls(gain: microphone.inputGain, isListening: microphone.isListening)
+                    }
+                    .padding(20)
+                    .frame(width: 250, alignment: .leading)
+                    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 18))
+                    .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.quaternary, lineWidth: 1))
+                }
+
+                HStack {
+                    Text(microphone.statusText).font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button(microphone.isListening ? "Pause microphone" : "Resume microphone") {
+                        microphone.toggleListening()
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+            .padding(26)
+            .frame(maxWidth: 1000)
+            .frame(maxWidth: .infinity)
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+        .frame(minWidth: 640, minHeight: 560)
+    }
+
+    private func rangeDescription(_ range: InputLevel.Range) -> String {
+        switch range {
+        case .quiet: return "Too quiet"
+        case .good: return "Good level"
+        case .high: return "Too loud"
+        case .nearClipping: return "Near clipping"
+        }
+    }
+}
+
+private struct DashboardTuningMeter: View {
+    let cents: Double?
+    let acceptableCents: Double
+    let inTune: Bool
+
+    var body: some View {
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.secondary.opacity(0.16))
+                Capsule().fill(Color.green.opacity(0.24))
+                    .frame(width: width * min(1, acceptableCents / 50))
+                    .frame(maxWidth: .infinity)
+                Rectangle().fill(Color.secondary.opacity(0.35)).frame(width: 1, height: 20)
+                    .frame(width: width, alignment: .center)
+                if let cents {
+                    Circle()
+                        .fill(inTune ? Color.green : Color.orange)
+                        .frame(width: 12, height: 12)
+                        .offset(x: width * (0.5 + min(50, max(-50, cents)) / 100) - 6)
+                }
+            }
+        }
+        .frame(height: 20)
+        .accessibilityHidden(true)
+    }
+}
+
 private struct PreferencesView: View {
     @ObservedObject var microphone: MicrophoneMonitor
     @ObservedObject var preferences: MenuBarPreferences
     let onOrientationChange: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Display").font(.headline)
-            Toggle("Show note in menu bar", isOn: $preferences.showNote)
-            Toggle("Show floating widget", isOn: $preferences.showWidget)
-
-            Divider()
-
-            Text("Pitch tuning").font(.headline)
-            Picker("Acceptable range", selection: $preferences.acceptableCents) {
-                ForEach(MenuBarPreferences.acceptableCentsChoices, id: \.self) { cents in
-                    Text("±\(cents)¢").tag(cents)
-                }
+        Form {
+            Section("Display") {
+                Toggle("Show note in menu bar", isOn: $preferences.showNote)
+                Toggle("Show floating widget", isOn: $preferences.showWidget)
             }
-            .accessibilityLabel("Acceptable pitch range")
-
-            Picker("Graph orientation", selection: orientationBinding) {
-                Text("Horizontal").tag(PitchTraceOrientation.horizontal)
-                Text("Vertical").tag(PitchTraceOrientation.vertical)
-            }
-            .pickerStyle(.segmented)
-            .accessibilityLabel("Graph orientation")
-
-            Divider()
-
-            Text("Microphone").font(.headline)
-            HStack {
-                Button(microphone.isListening ? "Mute mic" : "Unmute mic") {
-                    microphone.toggleListening()
+            Section("Pitch tuning") {
+                Picker("Acceptable range", selection: $preferences.acceptableCents) {
+                    ForEach(MenuBarPreferences.acceptableCentsChoices, id: \.self) { cents in
+                        Text("±\(cents)¢").tag(cents)
+                    }
                 }
-                Spacer()
-                Button("Quit") {
-                    NSApplication.shared.terminate(nil)
+                .accessibilityLabel("Acceptable pitch range")
+
+                Picker("Graph orientation", selection: orientationBinding) {
+                    Text("Horizontal").tag(PitchTraceOrientation.horizontal)
+                    Text("Vertical").tag(PitchTraceOrientation.vertical)
                 }
+                .pickerStyle(.segmented)
+                .accessibilityLabel("Graph orientation")
             }
-            InputGainControls(gain: microphone.inputGain, isListening: microphone.isListening)
+            Section("Microphone") {
+                HStack {
+                    Label(microphone.isListening ? "Microphone active" : "Microphone paused",
+                          systemImage: microphone.isListening ? "mic.fill" : "mic.slash")
+                        .foregroundStyle(microphone.isListening ? .primary : .secondary)
+                    Spacer()
+                    Button(microphone.isListening ? "Pause" : "Resume") {
+                        microphone.toggleListening()
+                    }
+                }
+                InputGainControls(gain: microphone.inputGain, isListening: microphone.isListening)
+            }
+            Section {
+                Button("Quit Unisono") { NSApplication.shared.terminate(nil) }
+                    .keyboardShortcut("q")
+            }
         }
-        .padding(20)
-        .frame(width: 340, alignment: .leading)
+        .formStyle(.grouped)
+        .padding(12)
+        .frame(minWidth: 400, minHeight: 420)
     }
 
     private var orientationBinding: Binding<PitchTraceOrientation> {

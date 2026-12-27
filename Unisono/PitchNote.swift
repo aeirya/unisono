@@ -1,4 +1,5 @@
 import Foundation
+import UnisonoCore
 
 enum PitchNote {
     private static let names = ["C", "C♯", "D", "D♯", "E", "F",
@@ -6,22 +7,19 @@ enum PitchNote {
     static let acceptableCents = 5.0
 
     static func name(for frequency: Double) -> String? {
-        guard let midi = midiNumber(for: frequency) else { return nil }
+        guard let midi = noteValues(for: frequency)?.midi else { return nil }
         return "\(names[midi % 12])\(midi / 12 - 1)"
     }
 
     static func centsFromNearestNote(for frequency: Double) -> Double? {
-        guard let midi = midiNumber(for: frequency) else { return nil }
-        let targetFrequency = 440 * pow(2, Double(midi - 69) / 12)
-        let cents = 1_200 * log2(frequency / targetFrequency)
-        return cents.isFinite ? cents : nil
+        noteValues(for: frequency)?.cents
     }
 
-    private static func midiNumber(for frequency: Double) -> Int? {
-        guard frequency.isFinite, frequency > 0 else { return nil }
-        let semitone = 69 + 12 * log2(frequency / 440)
-        guard semitone.isFinite, semitone >= 0, semitone <= 127 else { return nil }
-        return Int(semitone.rounded())
+    private static func noteValues(for frequency: Double) -> (midi: Int, cents: Double)? {
+        var midi: Int32 = 0
+        var cents = 0.0
+        guard unisono_pitch_note(frequency, &midi, &cents) else { return nil }
+        return (Int(midi), cents)
     }
 }
 

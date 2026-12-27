@@ -1,0 +1,4 @@
+module UnisonoCore {
+    header "unisono_core.h"
+    export *
+}

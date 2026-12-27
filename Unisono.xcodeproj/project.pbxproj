@@ -38,6 +38,14 @@
 			isa = PBXBuildFile;
 			fileRef = 000000000000000000000007;
 		};
+		000000000000000000000029 /* test-MicrophoneMonitor.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000002;
+		};
+		000000000000000000000031 /* AppIcon.icns in Resources */ = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000030;
+		};
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -45,6 +53,12 @@
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
 			path = InputGainController.swift;
+			sourceTree = "<group>";
+		};
+		000000000000000000000030 /* AppIcon.icns */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = image.icns;
+			path = Resources/AppIcon.icns;
 			sourceTree = "<group>";
 		};
 		000000000000000000000001 /* Unisono/UnisonoApp.swift */ = {
@@ -133,6 +147,7 @@
 				000000000000000000000005,
 				000000000000000000000006,
 				000000000000000000000026,
+				000000000000000000000030,
 			);
 			path = Unisono;
 			sourceTree = "<group>";
@@ -170,8 +185,10 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 000000000000000000000020;
 			buildPhases = (
+				000000000000000000000027,
 				000000000000000000000015,
 				000000000000000000000017,
+				000000000000000000000032,
 			);
 			buildRules = (
 			);
@@ -186,6 +203,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 000000000000000000000021;
 			buildPhases = (
+				000000000000000000000028,
 				000000000000000000000016,
 				000000000000000000000018,
 			);
@@ -243,6 +261,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				000000000000000000000029,
 				00000000000000000000000E,
 				00000000000000000000000F,
 				000000000000000000000010,
@@ -250,6 +269,40 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		000000000000000000000027 /* Build Rust core */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = ("$(SRCROOT)/rust/unisono-core/Cargo.toml", "$(SRCROOT)/rust/unisono-core/src/lib.rs",);
+			name = "Build Rust core";
+			outputPaths = ("$(DERIVED_FILE_DIR)/libunisono_core.a",);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$SRCROOT/scripts/build-rust-core.sh\" \"$DERIVED_FILE_DIR\"";
+		};
+		000000000000000000000028 /* Build Rust test core */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = ("$(SRCROOT)/rust/unisono-core/Cargo.toml", "$(SRCROOT)/rust/unisono-core/src/lib.rs",);
+			name = "Build Rust test core";
+			outputPaths = ("$(DERIVED_FILE_DIR)/libunisono_core.a",);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$SRCROOT/scripts/build-rust-core.sh\" \"$DERIVED_FILE_DIR\"";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXResourcesBuildPhase section */
+		000000000000000000000032 /* appResources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (000000000000000000000031,);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
 		000000000000000000000019 /* project-Debug */ = {
@@ -277,6 +330,9 @@
 				PRODUCT_BUNDLE_IDENTIFIER = dev.aeirya.unisono;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
+				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/rust/include";
+				LIBRARY_SEARCH_PATHS = "$(DERIVED_FILE_DIR)";
+				OTHER_LDFLAGS = ("$(inherited)", "-lunisono_core",);
 			};
 			name = Debug;
 		};
@@ -288,6 +344,9 @@
 				PRODUCT_BUNDLE_IDENTIFIER = dev.aeirya.unisono.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
+				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/rust/include";
+				LIBRARY_SEARCH_PATHS = "$(DERIVED_FILE_DIR)";
+				OTHER_LDFLAGS = ("$(inherited)", "-lunisono_core",);
 			};
 			name = Debug;
 		};
@@ -316,6 +375,9 @@
 				PRODUCT_BUNDLE_IDENTIFIER = dev.aeirya.unisono;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
+				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/rust/include";
+				LIBRARY_SEARCH_PATHS = "$(DERIVED_FILE_DIR)";
+				OTHER_LDFLAGS = ("$(inherited)", "-lunisono_core",);
 			};
 			name = Release;
 		};
@@ -327,6 +389,9 @@
 				PRODUCT_BUNDLE_IDENTIFIER = dev.aeirya.unisono.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
+				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/rust/include";
+				LIBRARY_SEARCH_PATHS = "$(DERIVED_FILE_DIR)";
+				OTHER_LDFLAGS = ("$(inherited)", "-lunisono_core",);
 			};
 			name = Release;
 		};

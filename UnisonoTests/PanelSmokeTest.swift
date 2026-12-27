@@ -18,6 +18,8 @@ enum PanelSmokeTest {
         guard let statusItem = app.statusItem, let button = statusItem.button else {
             fatalError("Expected a native menu bar status item and button")
         }
+        require(app.widgetWindow?.isVisible == true,
+                "Floating widget should be visible by default")
         require(button.image != nil, "Expected the default waveform status item")
         require(button.title.isEmpty, "Default waveform status item should not have a title")
 
@@ -58,7 +60,7 @@ enum PanelSmokeTest {
         guard let preferencesWindow = app.preferencesWindow else {
             fatalError("Control-click should open the Preferences window")
         }
-        require(preferencesWindow.isVisible && preferencesWindow.title == "Preferences",
+        require(preferencesWindow.isVisible && preferencesWindow.title == "Unisono Settings",
                 "Control-click on the status button should show Preferences")
         guard let controlRelease = NSEvent.mouseEvent(
             with: .leftMouseUp,
@@ -125,8 +127,8 @@ enum PanelSmokeTest {
         panel.orderOut(nil)
         _ = app.applicationShouldHandleReopen(application, hasVisibleWindows: false)
         pumpRunLoop(for: 0.25)
-        require(app.panelWindow === panel && panel.isVisible,
-                "Finder reopen should bring back the same panel even with the status item hidden")
+        require(app.mainWindow?.isVisible == true && app.mainWindow?.title == "Unisono",
+                "Finder reopen should bring back the main Unisono window")
 
         app.setWidgetVisible(true)
         guard let widget = app.widgetWindow else { fatalError("Expected a floating widget window") }

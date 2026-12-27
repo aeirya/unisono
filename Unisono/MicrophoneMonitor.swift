@@ -246,7 +246,7 @@ final class MicrophoneMonitor: ObservableObject {
             recentSamples.removeFirst(recentSamples.count - 8_192)
         }
         samplesSinceAnalysis += chunk.count
-        guard recentSamples.count >= 8_192, samplesSinceAnalysis >= 4_096 else { return }
+        guard recentSamples.count >= 8_192, samplesSinceAnalysis >= 2_048 else { return }
         samplesSinceAnalysis = 0
 
         let reading = Reading(
