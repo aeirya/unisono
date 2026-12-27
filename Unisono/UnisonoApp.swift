@@ -35,6 +35,7 @@ final class UnisonoApp: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        installMainMenu()
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem = item
         if let button = item.button {
@@ -57,6 +58,22 @@ final class UnisonoApp: NSObject, NSApplicationDelegate {
         if CommandLine.arguments.contains("--show-widget") { preferences.showWidget = true }
         if CommandLine.arguments.contains("--show-panel") { showPanelWindow() }
         #endif
+    }
+
+    private func installMainMenu() {
+        let mainMenu = NSMenu()
+        let appMenuItem = NSMenuItem()
+        let appMenu = NSMenu(title: "Unisono")
+        let quitItem = NSMenuItem(
+            title: "Quit Unisono",
+            action: #selector(NSApplication.terminate(_:)),
+            keyEquivalent: "q"
+        )
+        quitItem.target = NSApplication.shared
+        appMenu.addItem(quitItem)
+        appMenuItem.submenu = appMenu
+        mainMenu.addItem(appMenuItem)
+        NSApplication.shared.mainMenu = mainMenu
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

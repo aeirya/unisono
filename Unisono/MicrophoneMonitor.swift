@@ -59,6 +59,7 @@ final class MicrophoneMonitor: ObservableObject {
 
     private var engine: AVAudioEngine?
     private var reverb: AVAudioUnitReverb?
+    private var analysisTapNode: AVAudioNode?
     private var engineObserver: NSObjectProtocol?
     private var activeSession: UUID?
     private var permissionRestorePolicy: NSApplication.ActivationPolicy?
@@ -206,9 +207,10 @@ final class MicrophoneMonitor: ObservableObject {
         newEngine.connect(karaokeInputMixer, to: karaokeReverb, format: reverbFormat)
         newEngine.connect(karaokeReverb, to: newEngine.mainMixerNode, format: reverbFormat)
         newEngine.mainMixerNode.outputVolume = karaokeMonitorEnabled ? 1 : 0
+        let analysisFormat = karaokeInputMixer.outputFormat(forBus: 0)
 
         let session = UUID()
-        input.installTap(onBus: 0, bufferSize: 4_096, format: format) { [weak self] buffer, _ in
+        karaokeInputMixer.installTap(onBus: 0, bufferSize: 4_096, format: analysisFormat) { [weak self] buffer, _ in
             guard let self, let channel = buffer.floatChannelData?[0] else { return }
             let count = Int(buffer.frameLength)
             guard count > 0 else { return }
@@ -217,7 +219,7 @@ final class MicrophoneMonitor: ObservableObject {
                 ? Array(UnsafeBufferPointer(start: channel, count: count))
                 : (0..<count).map { channel[$0 * stride] }
             self.analysisQueue.async { [weak self] in
-                self?.process(copy, sampleRate: format.sampleRate, session: session)
+                self?.process(copy, sampleRate: analysisFormat.sampleRate, session: session)
             }
         }
 
@@ -226,6 +228,7 @@ final class MicrophoneMonitor: ObservableObject {
             try newEngine.start()
             engine = newEngine
             reverb = karaokeReverb
+            analysisTapNode = karaokeInputMixer
             activeSession = session
             state = .listening
             engineObserver = NotificationCenter.default.addObserver(
@@ -239,7 +242,7 @@ final class MicrophoneMonitor: ObservableObject {
             }
         } catch {
             newEngine.stop()
-            input.removeTap(onBus: 0)
+            karaokeInputMixer.removeTap(onBus: 0)
             state = .unavailable(error.localizedDescription)
         }
     }
@@ -251,7 +254,8 @@ final class MicrophoneMonitor: ObservableObject {
             self.engineObserver = nil
         }
         engine.stop()
-        engine.inputNode.removeTap(onBus: 0)
+        analysisTapNode?.removeTap(onBus: 0)
+        analysisTapNode = nil
         self.engine = nil
         reverb = nil
     }
