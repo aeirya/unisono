@@ -23,7 +23,12 @@ final class MicrophoneMonitor: ObservableObject {
     @Published private(set) var reading: Reading?
     @Published private(set) var pitchHistory: [Double?] = []
     @Published var karaokeMonitorEnabled = false {
-        didSet { updateKaraokeMonitor() }
+        didSet {
+            guard oldValue != karaokeMonitorEnabled, isListening else { return }
+            activeSession = nil
+            stopEngine()
+            startEngine()
+        }
     }
     @Published var karaokeReverbAmount = 58.0 {
         didSet { reverb?.wetDryMix = Float(karaokeReverbAmount) }
@@ -196,21 +201,30 @@ final class MicrophoneMonitor: ObservableObject {
             return
         }
 
-        let karaokeReverb = AVAudioUnitReverb()
-        karaokeReverb.loadFactoryPreset(.largeHall)
-        karaokeReverb.wetDryMix = Float(karaokeReverbAmount)
-        let karaokeInputMixer = AVAudioMixerNode()
-        newEngine.attach(karaokeInputMixer)
-        newEngine.attach(karaokeReverb)
-        newEngine.connect(input, to: karaokeInputMixer, format: format)
-        let reverbFormat = karaokeReverb.inputFormat(forBus: 0)
-        newEngine.connect(karaokeInputMixer, to: karaokeReverb, format: reverbFormat)
-        newEngine.connect(karaokeReverb, to: newEngine.mainMixerNode, format: reverbFormat)
-        newEngine.mainMixerNode.outputVolume = karaokeMonitorEnabled ? 1 : 0
-        let analysisFormat = karaokeInputMixer.outputFormat(forBus: 0)
+        let analysisNode: AVAudioNode
+        let analysisFormat: AVAudioFormat
+        var activeReverb: AVAudioUnitReverb?
+        if karaokeMonitorEnabled {
+            let karaokeReverb = AVAudioUnitReverb()
+            karaokeReverb.loadFactoryPreset(.largeHall)
+            karaokeReverb.wetDryMix = Float(karaokeReverbAmount)
+            let karaokeInputMixer = AVAudioMixerNode()
+            newEngine.attach(karaokeInputMixer)
+            newEngine.attach(karaokeReverb)
+            newEngine.connect(input, to: karaokeInputMixer, format: format)
+            let reverbFormat = karaokeReverb.inputFormat(forBus: 0)
+            newEngine.connect(karaokeInputMixer, to: karaokeReverb, format: reverbFormat)
+            newEngine.connect(karaokeReverb, to: newEngine.mainMixerNode, format: reverbFormat)
+            analysisNode = karaokeInputMixer
+            analysisFormat = karaokeInputMixer.outputFormat(forBus: 0)
+            activeReverb = karaokeReverb
+        } else {
+            analysisNode = input
+            analysisFormat = format
+        }
 
         let session = UUID()
-        karaokeInputMixer.installTap(onBus: 0, bufferSize: 4_096, format: analysisFormat) { [weak self] buffer, _ in
+        analysisNode.installTap(onBus: 0, bufferSize: 4_096, format: analysisFormat) { [weak self] buffer, _ in
             guard let self, let channel = buffer.floatChannelData?[0] else { return }
             let count = Int(buffer.frameLength)
             guard count > 0 else { return }
@@ -227,8 +241,8 @@ final class MicrophoneMonitor: ObservableObject {
             newEngine.prepare()
             try newEngine.start()
             engine = newEngine
-            reverb = karaokeReverb
-            analysisTapNode = karaokeInputMixer
+            reverb = activeReverb
+            analysisTapNode = analysisNode
             activeSession = session
             state = .listening
             engineObserver = NotificationCenter.default.addObserver(
@@ -242,7 +256,7 @@ final class MicrophoneMonitor: ObservableObject {
             }
         } catch {
             newEngine.stop()
-            karaokeInputMixer.removeTap(onBus: 0)
+            analysisNode.removeTap(onBus: 0)
             state = .unavailable(error.localizedDescription)
         }
     }
@@ -258,10 +272,6 @@ final class MicrophoneMonitor: ObservableObject {
         analysisTapNode = nil
         self.engine = nil
         reverb = nil
-    }
-
-    private func updateKaraokeMonitor() {
-        engine?.mainMixerNode.outputVolume = karaokeMonitorEnabled ? 1 : 0
     }
 
     private func process(_ chunk: [Float], sampleRate: Double, session: UUID) {
