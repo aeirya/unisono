@@ -22,6 +22,16 @@ final class MicrophoneMonitor: ObservableObject {
     @Published private(set) var state: State = .requestingPermission
     @Published private(set) var reading: Reading?
     @Published private(set) var pitchHistory: [Double?] = []
+    @Published var pitchDetectorMode: PitchDetectorMode = PitchDetectorMode(
+        rawValue: UserDefaults.standard.string(forKey: "pitchDetectorMode") ?? ""
+    ) ?? .swiftClassic {
+        didSet {
+            UserDefaults.standard.set(pitchDetectorMode.rawValue, forKey: "pitchDetectorMode")
+            detectorModeLock.lock()
+            detectorModeForAnalysis = pitchDetectorMode
+            detectorModeLock.unlock()
+        }
+    }
     @Published var karaokeMonitorEnabled = false {
         didSet {
             guard oldValue != karaokeMonitorEnabled, isListening else { return }
@@ -82,9 +92,14 @@ final class MicrophoneMonitor: ObservableObject {
     private var analysisSession: UUID?
     private var recentSamples: [Float] = []
     private var samplesSinceAnalysis = 0
+    private var lastPitchEstimate: PitchEstimate?
+    private var lastPitchEstimateTime: TimeInterval = 0
     private let detector = PitchDetector()
+    private let detectorModeLock = NSLock()
+    private var detectorModeForAnalysis: PitchDetectorMode = .swiftClassic
 
     init(startListening: Bool = true) {
+        detectorModeForAnalysis = pitchDetectorMode
         if startListening { resume() } else { state = .paused }
     }
 
@@ -295,6 +310,8 @@ final class MicrophoneMonitor: ObservableObject {
             analysisSession = session
             recentSamples.removeAll(keepingCapacity: true)
             samplesSinceAnalysis = 0
+            lastPitchEstimate = nil
+            lastPitchEstimateTime = 0
         }
         recentSamples.append(contentsOf: chunk)
         if recentSamples.count > 4_096 {
@@ -304,8 +321,18 @@ final class MicrophoneMonitor: ObservableObject {
         guard recentSamples.count >= 4_096, samplesSinceAnalysis >= 512 else { return }
         samplesSinceAnalysis = 0
 
+        detectorModeLock.lock()
+        let detectorMode = detectorModeForAnalysis
+        detectorModeLock.unlock()
+        let detectedPitch = detector.estimate(samples: recentSamples, sampleRate: sampleRate, mode: detectorMode)
+        let now = ProcessInfo.processInfo.systemUptime
+        if let detectedPitch {
+            lastPitchEstimate = detectedPitch
+            lastPitchEstimateTime = now
+        }
+        let stablePitch = detectedPitch ?? (now - lastPitchEstimateTime <= 0.2 ? lastPitchEstimate : nil)
         let reading = Reading(
-            pitch: detector.estimate(samples: recentSamples, sampleRate: sampleRate),
+            pitch: stablePitch,
             level: InputLevel(samples: recentSamples)
         )
         DispatchQueue.main.async { [weak self] in

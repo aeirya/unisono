@@ -649,6 +649,13 @@ private struct PreferencesView: View {
                 Toggle("Show floating widget", isOn: $preferences.showWidget)
             }
             Section("Pitch tuning") {
+                Picker("Pitch detector", selection: $microphone.pitchDetectorMode) {
+                    ForEach(PitchDetectorMode.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+                .accessibilityLabel("Pitch detector")
+
                 Picker("Acceptable range", selection: $preferences.acceptableCents) {
                     ForEach(MenuBarPreferences.acceptableCentsChoices, id: \.self) { cents in
                         Text("±\(cents)¢").tag(cents)
