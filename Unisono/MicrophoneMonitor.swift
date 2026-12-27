@@ -30,8 +30,8 @@ final class MicrophoneMonitor: ObservableObject {
             startEngine()
         }
     }
-    @Published var karaokeReverbAmount = 65.0 {
-        didSet { reverb?.wetDryMix = Float(karaokeReverbAmount) }
+    @Published var karaokeReverbAmount = 35.0 {
+        didSet { reverbReturnMixer?.outputVolume = Float(karaokeReverbAmount / 100) }
     }
     @Published var karaokeMonitorLevel = 0.75 {
         didSet {
@@ -70,6 +70,7 @@ final class MicrophoneMonitor: ObservableObject {
 
     private var engine: AVAudioEngine?
     private var reverb: AVAudioUnitReverb?
+    private var reverbReturnMixer: AVAudioMixerNode?
     private var analysisTapNode: AVAudioNode?
     private var engineObserver: NSObjectProtocol?
     private var activeSession: UUID?
@@ -208,20 +209,32 @@ final class MicrophoneMonitor: ObservableObject {
         }
 
         var activeReverb: AVAudioUnitReverb?
+        var activeReverbReturnMixer: AVAudioMixerNode?
         if karaokeMonitorEnabled {
             let karaokeInputMixer = AVAudioMixerNode()
             let karaokeReverb = AVAudioUnitReverb()
+            let karaokeReverbReturnMixer = AVAudioMixerNode()
             karaokeReverb.loadFactoryPreset(.largeHall)
-            karaokeReverb.wetDryMix = Float(karaokeReverbAmount)
+            karaokeReverb.wetDryMix = 100
+            karaokeReverbReturnMixer.outputVolume = Float(karaokeReverbAmount / 100)
             newEngine.attach(karaokeInputMixer)
             newEngine.attach(karaokeReverb)
+            newEngine.attach(karaokeReverbReturnMixer)
             newEngine.connect(input, to: karaokeInputMixer, format: format)
             let reverbInputFormat = karaokeReverb.inputFormat(forBus: 0)
-            newEngine.connect(karaokeInputMixer, to: karaokeReverb, format: reverbInputFormat)
-            newEngine.connect(karaokeReverb, to: newEngine.mainMixerNode,
-                              format: karaokeReverb.outputFormat(forBus: 0))
+            let dryAndReverbDestinations = [
+                AVAudioConnectionPoint(node: newEngine.mainMixerNode, bus: 0),
+                AVAudioConnectionPoint(node: karaokeReverb, bus: 0)
+            ]
+            newEngine.connect(karaokeInputMixer, to: dryAndReverbDestinations,
+                              fromBus: 0, format: reverbInputFormat)
+            let reverbOutputFormat = karaokeReverb.outputFormat(forBus: 0)
+            newEngine.connect(karaokeReverb, to: karaokeReverbReturnMixer, format: reverbOutputFormat)
+            newEngine.connect(karaokeReverbReturnMixer, to: newEngine.mainMixerNode,
+                              format: reverbOutputFormat)
             newEngine.mainMixerNode.outputVolume = Float(karaokeMonitorLevel)
             activeReverb = karaokeReverb
+            activeReverbReturnMixer = karaokeReverbReturnMixer
         }
 
         let session = UUID()
@@ -243,6 +256,7 @@ final class MicrophoneMonitor: ObservableObject {
             try newEngine.start()
             engine = newEngine
             reverb = activeReverb
+            reverbReturnMixer = activeReverbReturnMixer
             analysisTapNode = input
             activeSession = session
             state = .listening
@@ -273,6 +287,7 @@ final class MicrophoneMonitor: ObservableObject {
         analysisTapNode = nil
         self.engine = nil
         reverb = nil
+        reverbReturnMixer = nil
     }
 
     private func process(_ chunk: [Float], sampleRate: Double, session: UUID) {

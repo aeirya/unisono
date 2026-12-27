@@ -630,7 +630,7 @@ private struct KaraokeControls: View {
                     .disabled(!microphone.karaokeMonitorEnabled)
                     .accessibilityLabel("Karaoke monitor level")
             }
-            Text("Reverb on playback · detector stays separate")
+            Text("Full dry voice · reverb blended separately")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
