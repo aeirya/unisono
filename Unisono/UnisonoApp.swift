@@ -622,7 +622,17 @@ private struct KaraokeControls: View {
                     .disabled(!microphone.karaokeMonitorEnabled)
                     .accessibilityLabel("Karaoke reverb amount")
             }
-            Text("Large hall reverb · headphones recommended")
+            HStack(spacing: 8) {
+                Text("Level")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Slider(value: $microphone.karaokeMonitorLevel, in: 0...1)
+                    .disabled(!microphone.karaokeMonitorEnabled)
+                    .accessibilityLabel("Karaoke monitor level")
+            }
+            Text(microphone.karaokeEchoCancellationEnabled
+                 ? "Large hall · speaker echo cancellation on"
+                 : "Large hall · headphones recommended")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
