@@ -2,7 +2,7 @@ use std::slice;
 
 const MIN_FREQUENCY: f64 = 55.0;
 const MAX_FREQUENCY: f64 = 1_200.0;
-const MIN_RMS: f64 = 0.002;
+const MIN_RMS: f64 = 0.0004;
 const MAX_NORMALIZED_DIFFERENCE: f64 = 0.30;
 const FLOOR_DBFS: f64 = -90.0;
 

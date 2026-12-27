@@ -35,8 +35,8 @@ struct InputLevel {
 }
 
 struct PitchDetector {
-    let minimumFrequency = 75.0
-    let maximumFrequency = 1_100.0
+    let minimumFrequency = 55.0
+    let maximumFrequency = 1_200.0
 
     func estimate(samples: [Float], sampleRate: Double) -> PitchEstimate? {
         guard !samples.isEmpty else { return nil }
