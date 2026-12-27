@@ -22,6 +22,12 @@ final class MicrophoneMonitor: ObservableObject {
     @Published private(set) var state: State = .requestingPermission
     @Published private(set) var reading: Reading?
     @Published private(set) var pitchHistory: [Double?] = []
+    @Published var karaokeMonitorEnabled = false {
+        didSet { updateKaraokeMonitor() }
+    }
+    @Published var karaokeReverbAmount = 58.0 {
+        didSet { reverb?.wetDryMix = Float(karaokeReverbAmount) }
+    }
     let inputGain = InputGainController()
     @Published private(set) var menuBarNote: String?
     private var previousNote: String?
@@ -52,6 +58,7 @@ final class MicrophoneMonitor: ObservableObject {
     }
 
     private var engine: AVAudioEngine?
+    private var reverb: AVAudioUnitReverb?
     private var engineObserver: NSObjectProtocol?
     private var activeSession: UUID?
     private var permissionRestorePolicy: NSApplication.ActivationPolicy?
@@ -188,6 +195,14 @@ final class MicrophoneMonitor: ObservableObject {
             return
         }
 
+        let karaokeReverb = AVAudioUnitReverb()
+        karaokeReverb.loadFactoryPreset(.largeHall)
+        karaokeReverb.wetDryMix = Float(karaokeReverbAmount)
+        newEngine.attach(karaokeReverb)
+        newEngine.connect(input, to: karaokeReverb, format: format)
+        newEngine.connect(karaokeReverb, to: newEngine.mainMixerNode, format: format)
+        newEngine.mainMixerNode.outputVolume = karaokeMonitorEnabled ? 1 : 0
+
         let session = UUID()
         input.installTap(onBus: 0, bufferSize: 4_096, format: format) { [weak self] buffer, _ in
             guard let self, let channel = buffer.floatChannelData?[0] else { return }
@@ -206,6 +221,7 @@ final class MicrophoneMonitor: ObservableObject {
             newEngine.prepare()
             try newEngine.start()
             engine = newEngine
+            reverb = karaokeReverb
             activeSession = session
             state = .listening
             engineObserver = NotificationCenter.default.addObserver(
@@ -233,6 +249,11 @@ final class MicrophoneMonitor: ObservableObject {
         engine.stop()
         engine.inputNode.removeTap(onBus: 0)
         self.engine = nil
+        reverb = nil
+    }
+
+    private func updateKaraokeMonitor() {
+        engine?.mainMixerNode.outputVolume = karaokeMonitorEnabled ? 1 : 0
     }
 
     private func process(_ chunk: [Float], sampleRate: Double, session: UUID) {

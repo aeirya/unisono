@@ -527,6 +527,8 @@ private struct PitchDashboardView: View {
                             .font(.caption).foregroundStyle(.secondary)
                         Divider()
                         InputGainControls(gain: microphone.inputGain, isListening: microphone.isListening)
+                        Divider()
+                        KaraokeControls(microphone: microphone)
                     }
                     .padding(20)
                     .frame(width: 250, alignment: .leading)
@@ -589,6 +591,27 @@ private struct DashboardTuningMeter: View {
     }
 }
 
+private struct KaraokeControls: View {
+    @ObservedObject var microphone: MicrophoneMonitor
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle("Live vocal monitor", isOn: $microphone.karaokeMonitorEnabled)
+            HStack(spacing: 8) {
+                Text("Reverb")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Slider(value: $microphone.karaokeReverbAmount, in: 0...100)
+                    .disabled(!microphone.karaokeMonitorEnabled)
+                    .accessibilityLabel("Karaoke reverb amount")
+            }
+            Text("Large hall reverb · headphones recommended")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
 private struct PreferencesView: View {
     @ObservedObject var microphone: MicrophoneMonitor
     @ObservedObject var preferences: MenuBarPreferences
@@ -626,6 +649,9 @@ private struct PreferencesView: View {
                     }
                 }
                 InputGainControls(gain: microphone.inputGain, isListening: microphone.isListening)
+            }
+            Section("Karaoke") {
+                KaraokeControls(microphone: microphone)
             }
             Section {
                 Button("Quit Unisono") { NSApplication.shared.terminate(nil) }
