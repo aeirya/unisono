@@ -198,9 +198,13 @@ final class MicrophoneMonitor: ObservableObject {
         let karaokeReverb = AVAudioUnitReverb()
         karaokeReverb.loadFactoryPreset(.largeHall)
         karaokeReverb.wetDryMix = Float(karaokeReverbAmount)
+        let karaokeInputMixer = AVAudioMixerNode()
+        newEngine.attach(karaokeInputMixer)
         newEngine.attach(karaokeReverb)
-        newEngine.connect(input, to: karaokeReverb, format: format)
-        newEngine.connect(karaokeReverb, to: newEngine.mainMixerNode, format: format)
+        newEngine.connect(input, to: karaokeInputMixer, format: format)
+        let reverbFormat = karaokeReverb.inputFormat(forBus: 0)
+        newEngine.connect(karaokeInputMixer, to: karaokeReverb, format: reverbFormat)
+        newEngine.connect(karaokeReverb, to: newEngine.mainMixerNode, format: reverbFormat)
         newEngine.mainMixerNode.outputVolume = karaokeMonitorEnabled ? 1 : 0
 
         let session = UUID()
