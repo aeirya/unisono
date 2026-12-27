@@ -30,6 +30,9 @@ final class MicrophoneMonitor: ObservableObject {
             startEngine()
         }
     }
+    @Published var karaokeReverbAmount = 35.0 {
+        didSet { reverb?.wetDryMix = Float(karaokeReverbAmount) }
+    }
     @Published var karaokeMonitorLevel = 0.2 {
         didSet {
             guard oldValue != karaokeMonitorLevel, karaokeMonitorEnabled else { return }
@@ -66,6 +69,7 @@ final class MicrophoneMonitor: ObservableObject {
     }
 
     private var engine: AVAudioEngine?
+    private var reverb: AVAudioUnitReverb?
     private var analysisTapNode: AVAudioNode?
     private var engineObserver: NSObjectProtocol?
     private var activeSession: UUID?
@@ -203,9 +207,21 @@ final class MicrophoneMonitor: ObservableObject {
             return
         }
 
+        var activeReverb: AVAudioUnitReverb?
         if karaokeMonitorEnabled {
-            newEngine.connect(input, to: newEngine.mainMixerNode, format: format)
+            let karaokeInputMixer = AVAudioMixerNode()
+            let karaokeReverb = AVAudioUnitReverb()
+            karaokeReverb.loadFactoryPreset(.largeHall)
+            karaokeReverb.wetDryMix = Float(karaokeReverbAmount)
+            newEngine.attach(karaokeInputMixer)
+            newEngine.attach(karaokeReverb)
+            newEngine.connect(input, to: karaokeInputMixer, format: format)
+            let reverbInputFormat = karaokeReverb.inputFormat(forBus: 0)
+            newEngine.connect(karaokeInputMixer, to: karaokeReverb, format: reverbInputFormat)
+            newEngine.connect(karaokeReverb, to: newEngine.mainMixerNode,
+                              format: karaokeReverb.outputFormat(forBus: 0))
             newEngine.mainMixerNode.outputVolume = Float(karaokeMonitorLevel)
+            activeReverb = karaokeReverb
         }
 
         let session = UUID()
@@ -226,6 +242,7 @@ final class MicrophoneMonitor: ObservableObject {
             newEngine.prepare()
             try newEngine.start()
             engine = newEngine
+            reverb = activeReverb
             analysisTapNode = input
             activeSession = session
             state = .listening
@@ -255,6 +272,7 @@ final class MicrophoneMonitor: ObservableObject {
         analysisTapNode?.removeTap(onBus: 0)
         analysisTapNode = nil
         self.engine = nil
+        reverb = nil
     }
 
     private func process(_ chunk: [Float], sampleRate: Double, session: UUID) {
