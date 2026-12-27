@@ -30,9 +30,6 @@ final class MicrophoneMonitor: ObservableObject {
             startEngine()
         }
     }
-    @Published var karaokeReverbAmount = 20.0 {
-        didSet { reverb?.wetDryMix = Float(karaokeReverbAmount) }
-    }
     @Published var karaokeMonitorLevel = 0.2 {
         didSet {
             guard oldValue != karaokeMonitorLevel, karaokeMonitorEnabled else { return }
@@ -69,7 +66,6 @@ final class MicrophoneMonitor: ObservableObject {
     }
 
     private var engine: AVAudioEngine?
-    private var reverb: AVAudioUnitReverb?
     private var analysisTapNode: AVAudioNode?
     private var engineObserver: NSObjectProtocol?
     private var activeSession: UUID?
@@ -207,31 +203,13 @@ final class MicrophoneMonitor: ObservableObject {
             return
         }
 
-        let analysisNode: AVAudioNode
-        let analysisFormat: AVAudioFormat
-        var activeReverb: AVAudioUnitReverb?
         if karaokeMonitorEnabled {
-            let karaokeReverb = AVAudioUnitReverb()
-            karaokeReverb.loadFactoryPreset(.smallRoom)
-            karaokeReverb.wetDryMix = Float(karaokeReverbAmount)
-            let karaokeInputMixer = AVAudioMixerNode()
-            newEngine.attach(karaokeInputMixer)
-            newEngine.attach(karaokeReverb)
-            newEngine.connect(input, to: karaokeInputMixer, format: format)
-            let reverbFormat = karaokeReverb.inputFormat(forBus: 0)
-            newEngine.connect(karaokeInputMixer, to: karaokeReverb, format: reverbFormat)
-            newEngine.connect(karaokeReverb, to: newEngine.mainMixerNode, format: reverbFormat)
+            newEngine.connect(input, to: newEngine.mainMixerNode, format: format)
             newEngine.mainMixerNode.outputVolume = Float(karaokeMonitorLevel)
-            analysisNode = karaokeInputMixer
-            analysisFormat = karaokeInputMixer.outputFormat(forBus: 0)
-            activeReverb = karaokeReverb
-        } else {
-            analysisNode = input
-            analysisFormat = format
         }
 
         let session = UUID()
-        analysisNode.installTap(onBus: 0, bufferSize: 512, format: analysisFormat) { [weak self] buffer, _ in
+        input.installTap(onBus: 0, bufferSize: 512, format: format) { [weak self] buffer, _ in
             guard let self, let channel = buffer.floatChannelData?[0] else { return }
             let count = Int(buffer.frameLength)
             guard count > 0 else { return }
@@ -240,7 +218,7 @@ final class MicrophoneMonitor: ObservableObject {
                 ? Array(UnsafeBufferPointer(start: channel, count: count))
                 : (0..<count).map { channel[$0 * stride] }
             self.analysisQueue.async { [weak self] in
-                self?.process(copy, sampleRate: analysisFormat.sampleRate, session: session)
+                self?.process(copy, sampleRate: format.sampleRate, session: session)
             }
         }
 
@@ -248,8 +226,7 @@ final class MicrophoneMonitor: ObservableObject {
             newEngine.prepare()
             try newEngine.start()
             engine = newEngine
-            reverb = activeReverb
-            analysisTapNode = analysisNode
+            analysisTapNode = input
             activeSession = session
             state = .listening
             engineObserver = NotificationCenter.default.addObserver(
@@ -263,7 +240,7 @@ final class MicrophoneMonitor: ObservableObject {
             }
         } catch {
             newEngine.stop()
-            analysisNode.removeTap(onBus: 0)
+            input.removeTap(onBus: 0)
             state = .unavailable(error.localizedDescription)
         }
     }
@@ -278,7 +255,6 @@ final class MicrophoneMonitor: ObservableObject {
         analysisTapNode?.removeTap(onBus: 0)
         analysisTapNode = nil
         self.engine = nil
-        reverb = nil
     }
 
     private func process(_ chunk: [Float], sampleRate: Double, session: UUID) {

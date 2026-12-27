@@ -615,14 +615,6 @@ private struct KaraokeControls: View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle("Live vocal monitor", isOn: $microphone.karaokeMonitorEnabled)
             HStack(spacing: 8) {
-                Text("Reverb")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Slider(value: $microphone.karaokeReverbAmount, in: 0...50)
-                    .disabled(!microphone.karaokeMonitorEnabled)
-                    .accessibilityLabel("Karaoke reverb amount")
-            }
-            HStack(spacing: 8) {
                 Text("Level")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -630,7 +622,7 @@ private struct KaraokeControls: View {
                     .disabled(!microphone.karaokeMonitorEnabled)
                     .accessibilityLabel("Karaoke monitor level")
             }
-            Text("Dry voice + small room · headphones recommended")
+            Text("Direct mic playback · headphones recommended")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
