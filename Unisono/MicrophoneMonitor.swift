@@ -30,10 +30,10 @@ final class MicrophoneMonitor: ObservableObject {
             startEngine()
         }
     }
-    @Published var karaokeReverbAmount = 35.0 {
+    @Published var karaokeReverbAmount = 65.0 {
         didSet { reverb?.wetDryMix = Float(karaokeReverbAmount) }
     }
-    @Published var karaokeMonitorLevel = 0.2 {
+    @Published var karaokeMonitorLevel = 0.75 {
         didSet {
             guard oldValue != karaokeMonitorLevel, karaokeMonitorEnabled else { return }
             engine?.mainMixerNode.outputVolume = Float(karaokeMonitorLevel)
